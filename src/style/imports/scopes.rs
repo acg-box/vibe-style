@@ -210,13 +210,12 @@ pub(super) fn resolve_crate_module_scope(
 	segments: &[String],
 ) -> Option<(PathBuf, SyntaxNode)> {
 	let crate_dir = module_tree::find_crate_dir(&ctx.path)?;
-	let roots = workspace::package_target_roots(&crate_dir)
-		.ok()
-		.flatten()
-		.unwrap_or_else(|| vec![crate_dir.join("src/lib.rs"), crate_dir.join("src/main.rs")]);
+	let roots = workspace::package_target_roots(&crate_dir).ok().flatten().unwrap_or_else(|| {
+		vec![(crate_dir.join("src/lib.rs"), true), (crate_dir.join("src/main.rs"), false)]
+	});
 	let mut result: Option<(PathBuf, SyntaxNode)> = None;
 
-	for root in roots {
+	for (root, _) in roots {
 		let Some(candidate) = resolve_file_module_scope(&root, segments) else {
 			continue;
 		};
@@ -252,7 +251,7 @@ pub(super) fn crate_absolute_use_path(parent_segments: &[String], tail: &str) ->
 pub(super) fn symbol_referenced_by_child_module(ctx: &FileContext, symbol: &str) -> bool {
 	let Some(owner) = ctx
 		.declared_module_path
-		.get_or_init(|| module_tree::declared_file_module_path(&ctx.path))
+		.get_or_init(|| ctx.modules.declared_module_path(&ctx.path))
 		.as_ref()
 	else {
 		return true;
@@ -1009,7 +1008,7 @@ fn exported_symbols_from_macro_call_text(text: &str) -> BTreeSet<String> {
 fn current_module_path_segments(ctx: &FileContext, use_item: &Use) -> Option<Vec<String>> {
 	let mut module_path = ctx
 		.declared_module_path
-		.get_or_init(|| module_tree::declared_file_module_path(&ctx.path))
+		.get_or_init(|| ctx.modules.declared_module_path(&ctx.path))
 		.clone()?;
 	let mut inline_ancestors = use_item
 		.syntax()
@@ -1423,7 +1422,7 @@ fn symbol_referenced_by_descendant(
 
 	let Some(file_owner) = ctx
 		.declared_module_path
-		.get_or_init(|| module_tree::declared_file_module_path(&ctx.path))
+		.get_or_init(|| ctx.modules.declared_module_path(&ctx.path))
 		.as_ref()
 	else {
 		return true;

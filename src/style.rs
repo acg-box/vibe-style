@@ -15,6 +15,7 @@ mod spacing;
 mod swift;
 mod syntax;
 mod test_modules;
+mod transaction;
 mod types;
 mod workspace;
 

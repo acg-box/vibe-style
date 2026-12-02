@@ -1,16 +1,18 @@
 use std::{
 	collections::{BTreeMap, BTreeSet},
 	path::PathBuf,
+	sync::Arc,
 };
 
-use color_eyre::Result;
+use color_eyre::{Result, eyre};
 use ra_ap_syntax::{
 	AstNode, SyntaxKind, SyntaxNode,
 	ast::{self, GenericParam, GenericParamList, HasName, Item, Module, Use, UseTree},
 };
 
 use crate::style::{
-	fixes, module_tree,
+	fixes,
+	module_tree::ModuleIndex,
 	shared::{self, Edit, FileContext},
 	syntax,
 	types::{self, RULE_ID, TypeAliasRenameFix},
@@ -24,16 +26,21 @@ enum NameResolution {
 
 #[derive(Debug, Default)]
 pub(crate) struct TypeAliasRenamePlan {
-	edits: BTreeMap<PathBuf, Vec<Edit>>,
+	edits: BTreeMap<PathBuf, (String, Vec<Edit>)>,
 }
 impl TypeAliasRenamePlan {
-	pub(crate) fn collect(files: &[PathBuf]) -> Result<Self> {
+	pub(crate) fn collect(files: &[PathBuf], modules: &Arc<ModuleIndex>) -> Result<Self> {
 		let contexts = files
 			.iter()
 			.map(|file| shared::read_file_context(file))
 			.collect::<Result<Vec<_>>>()?
 			.into_iter()
 			.flatten()
+			.map(|mut ctx| {
+				ctx.modules = Arc::clone(modules);
+
+				ctx
+			})
 			.collect::<Vec<_>>();
 		let mut candidates = BTreeMap::<String, Vec<(PathBuf, TypeAliasRenameFix)>>::new();
 
@@ -75,7 +82,7 @@ impl TypeAliasRenamePlan {
 			edits.extend(types::build_type_alias_usage_rename_edits(&ctx, &accepted, &skip_ranges));
 
 			if !edits.is_empty() {
-				plan.edits.insert(ctx.path, edits);
+				plan.edits.insert(ctx.path, (ctx.text, edits));
 			}
 		}
 
@@ -87,9 +94,17 @@ impl TypeAliasRenamePlan {
 		path: &std::path::Path,
 		source: &str,
 	) -> Result<(String, usize, bool)> {
-		let Some(edits) = self.edits.get(path) else {
+		let Some((original, edits)) = self.edits.get(path) else {
 			return Ok((source.to_owned(), 0, false));
 		};
+
+		if original != source {
+			return Err(eyre::eyre!(
+				"Source changed while planning type alias edits for {}.",
+				path.display()
+			));
+		}
+
 		let mut rewritten = source.to_owned();
 		let count = fixes::apply_edits(&mut rewritten, edits.clone())?;
 
@@ -100,7 +115,7 @@ impl TypeAliasRenamePlan {
 pub(super) fn module_scope(ctx: &FileContext, node: &SyntaxNode) -> Option<Vec<String>> {
 	let file_owner = ctx
 		.declared_module_path
-		.get_or_init(|| module_tree::declared_file_module_path(&ctx.path))
+		.get_or_init(|| ctx.modules.declared_module_path(&ctx.path))
 		.as_ref()?;
 	let mut owner = vec!["crate".to_owned()];
 	let mut inline = node

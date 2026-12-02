@@ -1,7 +1,8 @@
 use std::{
-	collections::{BTreeSet, HashSet},
+	collections::{BTreeMap, BTreeSet, HashSet},
 	fs,
 	path::{Path, PathBuf},
+	sync::{Arc, Mutex, OnceLock},
 };
 
 use ra_ap_syntax::{
@@ -11,9 +12,59 @@ use ra_ap_syntax::{
 
 use crate::style::workspace;
 
-pub(crate) fn declared_file_is_test_only(path: &Path) -> bool {
-	declared_file_module_contexts(path)
-		.is_some_and(|contexts| !contexts.is_empty() && contexts.iter().all(|(_, test)| *test))
+type FileModules = BTreeMap<PathBuf, BTreeSet<ModuleContext>>;
+
+#[derive(Debug, Default)]
+pub(crate) struct ModuleIndex {
+	packages: Mutex<BTreeMap<PathBuf, Arc<OnceLock<FileModules>>>>,
+}
+impl ModuleIndex {
+	pub(crate) fn is_test_only(&self, path: &Path) -> bool {
+		self.contexts(path).is_some_and(|contexts| {
+			!contexts.is_empty() && contexts.iter().all(|context| context.test_only)
+		})
+	}
+
+	pub(crate) fn is_library_source(&self, path: &Path) -> bool {
+		self.contexts(path).is_some_and(|contexts| contexts.iter().any(|context| context.library))
+	}
+
+	pub(crate) fn declared_module_path(&self, path: &Path) -> Option<Vec<String>> {
+		let owners = self
+			.contexts(path)
+			.unwrap_or_default()
+			.into_iter()
+			.map(|context| context.path)
+			.collect::<BTreeSet<_>>();
+
+		match owners.len() {
+			0 => Some(file_module_path_segments(path)),
+			1 => owners.into_iter().next(),
+			_ => None,
+		}
+	}
+
+	fn contexts(&self, path: &Path) -> Option<BTreeSet<ModuleContext>> {
+		let target = path.canonicalize().ok()?;
+		let dir = find_crate_dir(&target)?;
+		let package = self
+			.packages
+			.lock()
+			.expect("Lock the package module index.")
+			.entry(dir.clone())
+			.or_default()
+			.clone();
+		let modules = package.get_or_init(|| collect_package_modules(&dir));
+
+		modules.get(&target).cloned()
+	}
+}
+
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
+struct ModuleContext {
+	path: Vec<String>,
+	test_only: bool,
+	library: bool,
 }
 
 pub(crate) fn find_crate_dir(path: &Path) -> Option<PathBuf> {
@@ -29,19 +80,6 @@ pub(crate) fn find_crate_dir(path: &Path) -> Option<PathBuf> {
 	}
 
 	None
-}
-
-pub(crate) fn declared_file_module_path(path: &Path) -> Option<Vec<String>> {
-	let Some(contexts) = declared_file_module_contexts(path) else {
-		return Some(file_module_path_segments(path));
-	};
-	let matches = contexts.into_iter().map(|(owner, _)| owner).collect::<BTreeSet<_>>();
-
-	match matches.len() {
-		0 => Some(file_module_path_segments(path)),
-		1 => matches.into_iter().next(),
-		_ => None,
-	}
 }
 
 pub(crate) fn declared_child_file(
@@ -71,35 +109,27 @@ pub(crate) fn declared_child_file(
 	})
 }
 
-fn declared_file_module_contexts(path: &Path) -> Option<BTreeSet<(Vec<String>, bool)>> {
-	let crate_dir = find_crate_dir(path)?;
-	let target = path.canonicalize().ok()?;
-	let roots = workspace::package_target_roots(&crate_dir)
-		.ok()
-		.flatten()
-		.unwrap_or_else(|| vec![crate_dir.join("src/lib.rs"), crate_dir.join("src/main.rs")]);
-	let mut matches = BTreeSet::new();
+fn collect_package_modules(crate_dir: &Path) -> FileModules {
+	let roots = workspace::package_target_roots(crate_dir).ok().flatten().unwrap_or_else(|| {
+		vec![(crate_dir.join("src/lib.rs"), true), (crate_dir.join("src/main.rs"), false)]
+	});
+	let mut modules = BTreeMap::new();
 	let mut stack = HashSet::new();
 
-	for root in roots {
-		collect_declared_module_paths(
-			&root,
-			&(Vec::new(), false),
-			&target,
-			&mut stack,
-			&mut matches,
-		);
+	for (root, library) in roots.into_iter().collect::<BTreeSet<_>>() {
+		let context = ModuleContext { path: Vec::new(), test_only: false, library };
+
+		collect_declared_module_paths(&root, &context, &mut stack, &mut modules);
 	}
 
-	Some(matches)
+	modules
 }
 
 fn collect_declared_module_paths(
 	file: &Path,
-	context: &(Vec<String>, bool),
-	target: &Path,
+	context: &ModuleContext,
 	stack: &mut HashSet<PathBuf>,
-	matches: &mut BTreeSet<(Vec<String>, bool)>,
+	modules: &mut FileModules,
 ) {
 	let Ok(file) = file.canonicalize() else {
 		return;
@@ -108,9 +138,8 @@ fn collect_declared_module_paths(
 	if !stack.insert(file.clone()) {
 		return;
 	}
-	if file == target {
-		matches.insert(context.clone());
-	}
+
+	modules.entry(file.clone()).or_default().insert(context.clone());
 
 	if let Ok(text) = fs::read_to_string(&file) {
 		let parsed = SourceFile::parse(&text, Edition::CURRENT);
@@ -129,9 +158,8 @@ fn collect_declared_module_paths(
 			parent,
 			&directory,
 			context,
-			target,
 			stack,
-			matches,
+			modules,
 		);
 	}
 
@@ -142,45 +170,36 @@ fn collect_module_declarations(
 	syntax: &SyntaxNode,
 	path_directory: &Path,
 	directory: &Path,
-	owner: &(Vec<String>, bool),
-	target: &Path,
+	owner: &ModuleContext,
 	stack: &mut HashSet<PathBuf>,
-	matches: &mut BTreeSet<(Vec<String>, bool)>,
+	modules: &mut FileModules,
 ) {
 	for module in syntax.children().filter_map(Module::cast) {
 		let Some(name) = module.name().map(|name| name.text().to_string()) else {
 			continue;
 		};
-		let test_only = owner.1
+		let test_only = owner.test_only
 			|| module.attrs().any(|attr| {
 				attr.syntax().text().to_string().split_whitespace().collect::<String>()
 					== "#[cfg(test)]"
 			});
-		let mut module_path = owner.0.clone();
+		let mut module_path = owner.path.clone();
 
 		module_path.push(name.clone());
 
-		let context = (module_path, test_only);
+		let context = ModuleContext { path: module_path, test_only, library: owner.library };
 
 		if let Some(items) = module.item_list() {
 			let nested = directory.join(&name);
 
-			collect_module_declarations(
-				items.syntax(),
-				&nested,
-				&nested,
-				&context,
-				target,
-				stack,
-				matches,
-			);
+			collect_module_declarations(items.syntax(), &nested, &nested, &context, stack, modules);
 
 			continue;
 		}
 
 		let file = declared_child_file(&module, path_directory, directory, &name);
 
-		collect_declared_module_paths(&file, &context, target, stack, matches);
+		collect_declared_module_paths(&file, &context, stack, modules);
 	}
 }
 

@@ -1,10 +1,11 @@
 use std::{
 	collections::{BTreeMap, HashSet},
 	env, fs,
-	io::Write as _,
+	io::{BufWriter, Write as _},
 	path::{Path, PathBuf},
 	process::{Command, Stdio},
 	sync::{LazyLock, Mutex},
+	thread,
 };
 
 use cargo_metadata::{MetadataCommand, Package, TargetKind};
@@ -58,7 +59,7 @@ struct WorkspacePackageInfo {
 	name: String,
 	snake_name: String,
 	root: PathBuf,
-	target_roots: Vec<PathBuf>,
+	target_roots: Vec<(PathBuf, bool)>,
 }
 
 #[derive(Clone, Debug)]
@@ -70,31 +71,13 @@ struct WorkspaceLayout {
 
 pub(crate) fn resolve_files(cargo_options: &CargoOptions) -> Result<Vec<PathBuf>> {
 	let workspace_layout = workspace_layout()?;
-	let mut selected_rust_roots = HashSet::new();
-	let mut selected_swift_roots = HashSet::new();
+	let mut selected_roots = HashSet::new();
 
 	if cargo_options.workspace {
-		match cargo_options.language {
-			StyleLanguage::Rust =>
-				for package in &workspace_layout.workspace_packages {
-					selected_rust_roots.insert(package.root.clone());
-				},
-			StyleLanguage::Swift => {
-				selected_swift_roots.insert(workspace_layout.workspace_root.clone());
-			},
-		}
-	}
-	if !cargo_options.workspace && cargo_options.packages.is_empty() {
-		for root in &workspace_layout.default_roots {
-			match cargo_options.language {
-				StyleLanguage::Rust => {
-					selected_rust_roots.insert(root.clone());
-				},
-				StyleLanguage::Swift => {
-					selected_swift_roots.insert(root.clone());
-				},
-			}
-		}
+		selected_roots
+			.extend(workspace_layout.workspace_packages.iter().map(|package| &package.root));
+	} else if cargo_options.packages.is_empty() {
+		selected_roots.extend(&workspace_layout.default_roots);
 	}
 	if !cargo_options.packages.is_empty() {
 		let mut missing = cargo_options.packages.iter().cloned().collect::<HashSet<_>>();
@@ -115,14 +98,7 @@ pub(crate) fn resolve_files(cargo_options: &CargoOptions) -> Result<Vec<PathBuf>
 			}
 
 			if matched {
-				match cargo_options.language {
-					StyleLanguage::Rust => {
-						selected_rust_roots.insert(package.root.clone());
-					},
-					StyleLanguage::Swift => {
-						selected_swift_roots.insert(package.root.clone());
-					},
-				}
+				selected_roots.insert(&package.root);
 			}
 		}
 
@@ -137,20 +113,24 @@ pub(crate) fn resolve_files(cargo_options: &CargoOptions) -> Result<Vec<PathBuf>
 			));
 		}
 	}
-	if selected_rust_roots.is_empty() && selected_swift_roots.is_empty() {
-		return Ok(Vec::new());
-	}
 
 	let cwd = current_dir_normalized()?;
 	let style_files = gitignore_visible_style_sources(&workspace_layout.workspace_root)?;
 	let mut files = Vec::new();
 
 	for relative in style_files {
-		let absolute = shared::normalize_path(&cwd.join(&relative));
-		let selected_roots =
-			if is_swift_file(&relative) { &selected_swift_roots } else { &selected_rust_roots };
+		let swift = is_swift_file(&relative);
 
-		if selected_roots.iter().any(|root| absolute.starts_with(root)) {
+		if swift != (cargo_options.language == StyleLanguage::Swift) {
+			continue;
+		}
+
+		let absolute = shared::normalize_path(&cwd.join(&relative));
+
+		if (swift && cargo_options.workspace)
+			|| workspace_package_for_path(&workspace_layout, &absolute)
+				.is_some_and(|package| selected_roots.contains(&package.root))
+		{
 			files.push(relative);
 		}
 	}
@@ -185,19 +165,7 @@ pub(crate) fn package_file_map_for_files(
 	Ok(Some(packages))
 }
 
-pub(crate) fn package_names_for_files(files: &[PathBuf]) -> Result<Option<Vec<String>>> {
-	if files.is_empty() {
-		return Ok(Some(Vec::new()));
-	}
-
-	let Some(packages) = package_file_map_for_files(files)? else {
-		return Ok(None);
-	};
-
-	Ok(Some(packages.into_keys().collect()))
-}
-
-pub(crate) fn package_target_roots(crate_dir: &Path) -> Result<Option<Vec<PathBuf>>> {
+pub(crate) fn package_target_roots(crate_dir: &Path) -> Result<Option<Vec<(PathBuf, bool)>>> {
 	let root = shared::normalize_path(crate_dir);
 	let layout = workspace_layout_for_dir(&root)?;
 
@@ -295,41 +263,38 @@ fn collect_gitignore_visible_style_sources(
 	cwd: &Path,
 	files: &mut Vec<PathBuf>,
 ) -> Result<()> {
-	let entries = fs::read_dir(dir)
-		.map_err(|err| eyre::eyre!("Failed to read style directory `{}`: {err}.", dir.display()))?;
-	let mut entries = entries
-		.map(|entry| {
-			let entry =
-				entry.map_err(|err| eyre::eyre!("Failed to read style directory entry: {err}."))?;
-			let path = entry.path();
-			let file_type = entry.file_type().map_err(|err| {
-				eyre::eyre!("Failed to read file type for style path `{}`: {err}.", path.display())
-			})?;
+	let mut directories = vec![dir.to_path_buf()];
 
-			Ok((path, file_type, entry.file_name()))
-		})
-		.collect::<Result<Vec<_>>>()?;
+	while !directories.is_empty() {
+		let mut candidates = Vec::new();
 
-	entries.sort_by(|left, right| left.0.cmp(&right.0));
+		for dir in directories.drain(..) {
+			for entry in fs::read_dir(&dir)? {
+				let entry = entry?;
+				let path = entry.path();
+				let kind = entry.file_type()?;
 
-	let ignored = gitignored_paths(entries.iter().map(|(path, _, _)| path.as_path()), cwd)?;
+				if (kind.is_dir() && entry.file_name() != ".git")
+					|| (kind.is_file() && is_style_source_file(&path))
+				{
+					candidates.push((path, kind.is_dir()));
+				}
+			}
+		}
 
-	for (path, file_type, name) in entries {
-		let relative = path_for_cwd(&path, cwd);
-		let is_ignored = ignored.contains(&relative);
-		let name = name.to_string_lossy();
+		let ignored = gitignored_paths(candidates.iter().map(|(path, _)| path.as_path()), cwd)?;
 
-		if file_type.is_dir() {
-			if name == ".git" || is_ignored {
+		for (path, is_dir) in candidates {
+			let relative = path_for_cwd(&path, cwd);
+
+			if ignored.contains(&relative) {
 				continue;
 			}
-
-			collect_gitignore_visible_style_sources(&path, cwd, files)?;
-
-			continue;
-		}
-		if file_type.is_file() && is_style_source_file(&path) && !is_ignored {
-			files.push(relative);
+			if is_dir {
+				directories.push(path);
+			} else {
+				files.push(relative);
+			}
 		}
 	}
 
@@ -353,22 +318,25 @@ fn gitignored_paths<'a>(
 		.stdout(Stdio::piped())
 		.spawn()
 		.map_err(|err| eyre::eyre!("Failed to run git check-ignore: {err}."))?;
+	let stdin = child.stdin.take().ok_or_else(|| eyre::eyre!("Missing git check-ignore stdin."))?;
+	let output = thread::scope(|scope| -> Result<_> {
+		let writer = scope.spawn(move || -> Result<()> {
+			let mut input = BufWriter::new(stdin);
 
-	{
-		let mut stdin = child
-			.stdin
-			.take()
-			.ok_or_else(|| eyre::eyre!("Failed to open git check-ignore stdin."))?;
+			for path in paths {
+				write!(input, "{}\0", path.display())?;
+			}
 
-		for path in &paths {
-			write!(stdin, "{}\0", path.display())
-				.map_err(|err| eyre::eyre!("Failed to write git check-ignore input: {err}."))?;
-		}
-	}
+			input.flush()?;
 
-	let output = child
-		.wait_with_output()
-		.map_err(|err| eyre::eyre!("Failed to wait for git check-ignore: {err}."))?;
+			Ok(())
+		});
+		let output = child.wait_with_output()?;
+
+		writer.join().map_err(|_| eyre::eyre!("Git ignore input writer failed."))??;
+
+		Ok(output)
+	})?;
 
 	match output.status.code() {
 		Some(0) | Some(1) => {},
@@ -464,7 +432,21 @@ fn workspace_package_info(package: &Package) -> Option<WorkspacePackageInfo> {
 	let target_roots = package
 		.targets
 		.iter()
-		.map(|target| shared::normalize_path(Path::new(target.src_path.as_str())))
+		.map(|target| {
+			let library = target.kind.iter().any(|kind| {
+				matches!(
+					kind,
+					TargetKind::Lib
+						| TargetKind::RLib
+						| TargetKind::DyLib
+						| TargetKind::CDyLib
+						| TargetKind::StaticLib
+						| TargetKind::ProcMacro
+				)
+			});
+
+			(shared::normalize_path(Path::new(target.src_path.as_str())), library)
+		})
 		.collect();
 
 	Some(WorkspacePackageInfo { name, snake_name, root, target_roots })

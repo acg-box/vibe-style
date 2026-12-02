@@ -1,6 +1,6 @@
 use std::{fs, path::Path, sync::LazyLock};
 
-use color_eyre::Result;
+use color_eyre::{Result, eyre};
 use regex::Regex;
 
 use crate::style::shared::Violation;
@@ -40,10 +40,8 @@ struct ActiveFunction {
 }
 
 pub(crate) fn collect_violations_from_file(path: &Path) -> Result<Vec<Violation>> {
-	let text = match fs::read_to_string(path) {
-		Ok(text) => text,
-		Err(_) => return Ok(Vec::new()),
-	};
+	let text = fs::read_to_string(path)
+		.map_err(|err| eyre::eyre!("Cannot read {}: {err}.", path.display()))?;
 
 	Ok(collect_violations_from_text(path, &text))
 }

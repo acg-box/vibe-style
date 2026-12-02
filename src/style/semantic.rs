@@ -10,7 +10,10 @@ use std::{
 use color_eyre::{Result, eyre};
 use serde_json::Value;
 
-use crate::style::shared::{self, CargoOptions};
+use crate::style::{
+	shared::{self, CargoOptions},
+	transaction::EditTransaction,
+};
 
 const DEFAULT_MAX_IMPORT_SUGGESTION_ROUNDS: usize = 2;
 const MAX_IMPORT_SUGGESTION_ROUNDS_ENV: &str = "VSTYLE_MAX_IMPORT_SUGGESTION_ROUNDS";
@@ -27,6 +30,7 @@ pub(crate) fn apply_semantic_fixes(
 	cargo_options: &CargoOptions,
 	initial_stdout: Option<String>,
 	progress: bool,
+	transaction: &mut EditTransaction,
 ) -> Result<usize> {
 	if files.is_empty() {
 		return Ok(0);
@@ -50,7 +54,7 @@ pub(crate) fn apply_semantic_fixes(
 				continue;
 			}
 
-			applied_round += apply_missing_import_suggestions(&path, &imports)?;
+			applied_round += apply_missing_import_suggestions(&path, &imports, transaction)?;
 		}
 
 		applied_total += applied_round;
@@ -294,14 +298,14 @@ fn import_candidate_rank(import_stmt: &str) -> (usize, usize, usize) {
 fn apply_missing_import_suggestions(
 	path: &Path,
 	suggestions: &[ImportSuggestion],
+	transaction: &mut EditTransaction,
 ) -> Result<usize> {
 	if suggestions.is_empty() {
 		return Ok(0);
 	}
 
-	let Ok(mut text) = fs::read_to_string(path) else {
-		return Ok(0);
-	};
+	let original = fs::read_to_string(path)?;
+	let mut text = original.clone();
 	let mut applied = 0_usize;
 	let mut ordered = suggestions.to_vec();
 
@@ -338,7 +342,7 @@ fn apply_missing_import_suggestions(
 		return Ok(0);
 	}
 
-	fs::write(path, text)?;
+	transaction.write(path, &original, &text)?;
 
 	Ok(applied)
 }
@@ -483,15 +487,18 @@ mod tests {
 			line: 1,
 			imports: vec!["use std::collections::HashMap;".to_owned()],
 		}];
-		let applied = semantic::apply_missing_import_suggestions(&path, &suggestions)
-			.expect("Apply suggestions.");
+		let mut transaction = crate::style::transaction::EditTransaction::default();
+		let applied =
+			semantic::apply_missing_import_suggestions(&path, &suggestions, &mut transaction)
+				.expect("Apply suggestions.");
 		let rewritten = fs::read_to_string(&path).expect("Read rewritten file.");
 
 		assert_eq!(applied, 1);
 		assert!(rewritten.contains("use std::collections::HashMap;"));
 
 		let second =
-			semantic::apply_missing_import_suggestions(&path, &suggestions).expect("Re-apply.");
+			semantic::apply_missing_import_suggestions(&path, &suggestions, &mut transaction)
+				.expect("Re-apply.");
 
 		assert_eq!(second, 0);
 

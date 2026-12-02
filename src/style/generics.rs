@@ -272,7 +272,7 @@ fn unwrap_turbofish_wrappers(mut expr: ra_ap_syntax::ast::Expr) -> ra_ap_syntax:
 }
 
 fn canonicalize_type_anchor(type_anchor: &TypeAnchor) -> Option<String> {
-	let anchor_type = type_anchor.ty()?;
+	let anchor_type = type_anchor.self_ty()?;
 	let ast::Type::PathType(path_type) = anchor_type else {
 		return None;
 	};

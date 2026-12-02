@@ -1,14 +1,13 @@
 use std::{
 	collections::BTreeSet,
-	env, fs,
-	path::PathBuf,
-	process, slice,
+	env, fs, process, slice,
 	time::{SystemTime, UNIX_EPOCH},
 };
 
 use crate::style::{
 	engine::{self, CheckState},
-	shared::{self, CargoOptions, StyleLanguage},
+	shared::{CargoOptions, StyleLanguage},
+	transaction::EditTransaction,
 	types::TypeAliasRenamePlan,
 	workspace,
 };
@@ -26,6 +25,7 @@ fn collect_fix_outcomes_stores_lazy_import_fallback_source_text() {
 		&TypeAliasRenamePlan::default(),
 		"test",
 		false,
+		&Default::default(),
 	)
 	.expect("collect fix outcomes");
 	let outcome = outcomes.first().expect("one outcome");
@@ -119,68 +119,6 @@ fn resolve_fix_round_scopes_workspace_splits_to_package_scopes() {
 }
 
 #[test]
-fn should_parallelize_fix_scopes_when_multiple_scopes_are_disjoint() {
-	let scopes = vec![
-		(
-			vec![PathBuf::from("a/src/lib.rs"), PathBuf::from("a/src/mod.rs")],
-			shared::CargoOptions {
-				packages: vec!["a".to_owned()],
-				..shared::CargoOptions::new(shared::StyleLanguage::Rust)
-			},
-		),
-		(
-			vec![PathBuf::from("b/src/lib.rs")],
-			shared::CargoOptions {
-				packages: vec!["b".to_owned()],
-				..shared::CargoOptions::new(shared::StyleLanguage::Rust)
-			},
-		),
-	];
-
-	assert!(super::should_parallelize_fix_scopes(&scopes));
-}
-
-#[test]
-fn should_not_parallelize_fix_scopes_when_files_overlap() {
-	let scopes = vec![
-		(
-			vec![PathBuf::from("shared/src/lib.rs")],
-			shared::CargoOptions {
-				packages: vec!["a".to_owned()],
-				..shared::CargoOptions::new(shared::StyleLanguage::Rust)
-			},
-		),
-		(
-			vec![PathBuf::from("shared/src/lib.rs"), PathBuf::from("b/src/lib.rs")],
-			shared::CargoOptions {
-				packages: vec!["b".to_owned()],
-				..shared::CargoOptions::new(shared::StyleLanguage::Rust)
-			},
-		),
-	];
-
-	assert!(!super::should_parallelize_fix_scopes(&scopes));
-}
-
-#[test]
-fn net_file_change_detection_matches_snapshot_delta() {
-	let nanos = SystemTime::now().duration_since(UNIX_EPOCH).expect("current timestamp").as_nanos();
-	let path = env::temp_dir().join(format!("vstyle-net-change-{}-{}.rs", process::id(), nanos));
-
-	fs::write(&path, "fn sample() {}\n").expect("seed temp file");
-
-	let snapshots = super::collect_file_snapshots(slice::from_ref(&path));
-
-	assert!(!super::has_net_file_changes(&snapshots));
-
-	fs::write(&path, "fn changed() {}\n").expect("mutate temp file");
-
-	assert!(super::has_net_file_changes(&snapshots));
-
-	let _ = fs::remove_file(&path);
-}
-
-#[test]
 fn refresh_check_state_for_changed_files_updates_fixable_totals() {
 	let nanos = SystemTime::now().duration_since(UNIX_EPOCH).expect("current timestamp").as_nanos();
 	let violating_path =
@@ -232,8 +170,10 @@ fn run_fix_round_skips_semantic_for_no_change_scope() {
 	let summary = super::run_fix_round(
 		slice::from_ref(&path),
 		&CargoOptions::new(StyleLanguage::Rust),
+		&CargoOptions::new(StyleLanguage::Rust),
 		false,
 		false,
+		&mut EditTransaction::default(),
 	)
 	.expect("run no-op fix round");
 

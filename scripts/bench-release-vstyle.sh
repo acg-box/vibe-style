@@ -14,12 +14,41 @@ printf 'Preparing source snapshot at %s...\n' "$fixture_root"
 git -C "$repo_root" archive "$commit" | tar -x -C "$fixture_root"
 git -C "$fixture_root" init --quiet
 
+write_scaling_fixture() {
+	local root="$1" kind="$2" i
+	mkdir -p "$root/src"
+	git -C "$root" init --quiet
+	cat > "$root/Cargo.toml" <<'EOF'
+[package]
+name = "vstyle-scaling"
+version = "0.1.0"
+edition = "2021"
+
+[workspace]
+EOF
+	: > "$root/src/lib.rs"
+	for ((i = 0; i < 256; i++)); do
+		if [[ "$kind" == modules ]]; then
+			printf 'mod leaf_%s;\n' "$i" >> "$root/src/lib.rs"
+			printf 'pub fn value(x: Option<u32>) -> u32 { x.expect("Provide a valid value.") }\n' > "$root/src/leaf_$i.rs"
+		else
+			mkdir -p "$root/docs/chapter_$i"
+			printf 'Guide\n' > "$root/docs/chapter_$i/guide.md"
+		fi
+	done
+}
+
 summary_file="${log_dir}/summary.txt"
 {
 	benchmark_header
 	printf 'FIXTURE_ROOT=%s\n' "$fixture_root"
 	benchmark_measure "$fixture_root" curate "$binary_path" curate --language rust --workspace
 	benchmark_measure "$fixture_root" tune "$binary_path" tune --language rust --workspace --verbose
+	for kind in modules directories; do
+		scaling_root="${fixture_root}/scaling-${kind}"
+		write_scaling_fixture "$scaling_root" "$kind"
+		benchmark_measure "$scaling_root" "${kind}_256" "$binary_path" curate --language rust --workspace
+	done
 } | tee "$summary_file"
 
 printf 'Benchmark summary saved to %s\n' "$summary_file"

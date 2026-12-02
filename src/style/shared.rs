@@ -2,15 +2,17 @@ use std::{
 	collections::HashSet,
 	fs,
 	path::{Path, PathBuf},
-	sync::{LazyLock, OnceLock},
+	sync::{Arc, LazyLock, OnceLock},
 };
 
-use color_eyre::Result;
+use color_eyre::{Result, eyre};
 use ra_ap_syntax::{
 	AstNode, Edition, SourceFile, SyntaxKind, TextRange,
 	ast::{self, HasAttrs, HasModuleItem, HasName, HasVisibility},
 };
 use regex::Regex;
+
+use crate::style::module_tree::ModuleIndex;
 
 pub(crate) const STYLE_RULE_IDS: [&str; 42] = [
 	"RUST-STYLE-FILE-001",
@@ -149,8 +151,20 @@ pub(crate) struct FileContext {
 	pub(crate) line_starts: Vec<usize>,
 	pub(crate) source_file: SourceFile,
 	pub(crate) top_items: Vec<TopItem>,
+	pub(crate) modules: Arc<ModuleIndex>,
 	pub(crate) declared_module_path: OnceLock<Option<Vec<String>>>,
 	pub(crate) external_module_references: OnceLock<Option<HashSet<String>>>,
+}
+impl FileContext {
+	pub(crate) fn with_text(&self, text: String) -> Result<Option<Self>> {
+		let mut context = read_file_context_from_text(&self.path, text)?;
+
+		if let Some(ctx) = &mut context {
+			ctx.modules = Arc::clone(&self.modules);
+		}
+
+		Ok(context)
+	}
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -204,10 +218,8 @@ pub(crate) fn push_violation(
 }
 
 pub(crate) fn read_file_context(path: &Path) -> Result<Option<FileContext>> {
-	let text = match fs::read_to_string(path) {
-		Ok(text) => text,
-		Err(_) => return Ok(None),
-	};
+	let text = fs::read_to_string(path)
+		.map_err(|err| eyre::eyre!("Cannot read {}: {err}.", path.display()))?;
 
 	read_file_context_from_text(path, text)
 }
@@ -233,6 +245,7 @@ pub(crate) fn read_file_context_from_text(
 		line_starts,
 		source_file,
 		top_items,
+		modules: Arc::default(),
 		declared_module_path: OnceLock::new(),
 		external_module_references: OnceLock::new(),
 	}))

@@ -2,6 +2,7 @@ use std::{
 	collections::{BTreeMap, BTreeSet},
 	fs, mem,
 	path::{Path, PathBuf},
+	sync::Arc,
 	time::{Duration, Instant},
 };
 
@@ -9,9 +10,13 @@ use color_eyre::{Result, eyre};
 use rayon::iter::{IntoParallelRefIterator, ParallelIterator};
 
 use crate::style::{
-	fixes, rules, semantic,
+	fixes,
+	module_tree::ModuleIndex,
+	rules, semantic,
 	shared::{self, CargoOptions, RunSummary, Violation},
-	swift, types, workspace,
+	swift,
+	transaction::EditTransaction,
+	types, workspace,
 };
 
 type FixRoundScope = (Vec<PathBuf>, CargoOptions);
@@ -124,29 +129,18 @@ pub(crate) fn run_fix(
 	verbose: bool,
 	progress: bool,
 ) -> Result<RunSummary> {
-	let files = workspace::resolve_files(cargo_options)?;
-	let run_start_snapshot = collect_file_snapshots(&files);
-	let result = run_fix_inner(cargo_options, verbose, progress);
+	let mut transaction = EditTransaction::default();
 
-	match result {
+	match run_fix_inner(cargo_options, verbose, progress, &mut transaction) {
 		Ok(summary) => Ok(summary),
 		Err(error) => {
-			let changed_files = changed_files_since_snapshot(&run_start_snapshot);
+			let restored = transaction
+				.rollback()
+				.map_err(|rollback| eyre::eyre!("vstyle tune failed: {error:?}. {rollback:?}"))?;
 
-			if changed_files.is_empty() {
-				return Err(error);
+			if restored > 0 {
+				eprintln!("vstyle tune: rolled back {restored} file(s) because the run failed.");
 			}
-
-			if let Err(rollback_error) = restore_file_snapshots(&run_start_snapshot) {
-				return Err(eyre::eyre!(
-					"vstyle tune failed and rollback also failed. Original error: {error:?}. Rollback error: {rollback_error:?}."
-				));
-			}
-
-			eprintln!(
-				"vstyle tune: rolled back {} file(s) because the run failed.",
-				changed_files.len()
-			);
 
 			Err(error)
 		},
@@ -157,6 +151,7 @@ fn run_fix_inner(
 	cargo_options: &CargoOptions,
 	verbose: bool,
 	progress: bool,
+	transaction: &mut EditTransaction,
 ) -> Result<RunSummary> {
 	let (initial_checked, mut check_state) = run_initial_check(cargo_options, progress)?;
 	let mut total_applied = 0_usize;
@@ -176,25 +171,24 @@ fn run_fix_inner(
 
 	for round in 0..MAX_TUNE_ROUNDS {
 		let fix_round_scopes = resolve_fix_round_scopes(cargo_options)?;
-		let parallel_scopes = should_parallelize_fix_scopes(&fix_round_scopes);
 
 		if progress {
-			let mode = if parallel_scopes { "parallel" } else { "serial" };
-
 			eprintln!(
-				"vstyle tune: round {}/{} with {} scope(s) ({mode}).",
+				"vstyle tune: round {}/{} with {} scope(s).",
 				round + 1,
 				MAX_TUNE_ROUNDS,
 				fix_round_scopes.len(),
 			);
 		}
 
-		let scope_summaries = run_fix_rounds_for_scopes(&fix_round_scopes, verbose, progress)?;
 		let mut applied_this_round = 0_usize;
 		let mut requires_follow_up_round = false;
 		let mut changed_files = BTreeSet::<PathBuf>::new();
 
-		for scope_summary in scope_summaries {
+		for (files, scope_options) in &fix_round_scopes {
+			let scope_summary =
+				run_fix_round(files, scope_options, cargo_options, verbose, progress, transaction)?;
+
 			applied_this_round += scope_summary.applied_count;
 			requires_follow_up_round |= scope_summary.requires_follow_up_round;
 
@@ -377,7 +371,7 @@ fn should_skip_tune_rounds(initial_fixable_count: usize) -> bool {
 fn resolve_fix_round_scopes(cargo_options: &CargoOptions) -> Result<Vec<FixRoundScope>> {
 	let files = workspace::resolve_files(cargo_options)?;
 
-	if !cargo_options.workspace || !cargo_options.packages.is_empty() {
+	if cargo_options.packages.len() == 1 && !cargo_options.workspace {
 		return Ok(vec![(files, cargo_options.clone())]);
 	}
 
@@ -404,54 +398,6 @@ fn resolve_fix_round_scopes(cargo_options: &CargoOptions) -> Result<Vec<FixRound
 	}
 
 	Ok(scopes)
-}
-
-fn run_fix_rounds_for_scopes(
-	fix_round_scopes: &[FixRoundScope],
-	verbose: bool,
-	progress: bool,
-) -> Result<Vec<FixRoundSummary>> {
-	if should_parallelize_fix_scopes(fix_round_scopes) {
-		let results = fix_round_scopes
-			.par_iter()
-			.map(|(scope_files, scope_options)| {
-				run_fix_round(scope_files, scope_options, verbose, progress)
-			})
-			.collect::<Vec<_>>();
-		let mut summaries = Vec::with_capacity(results.len());
-
-		for result in results {
-			summaries.push(result?);
-		}
-
-		return Ok(summaries);
-	}
-
-	let mut summaries = Vec::with_capacity(fix_round_scopes.len());
-
-	for (scope_files, scope_options) in fix_round_scopes {
-		summaries.push(run_fix_round(scope_files, scope_options, verbose, progress)?);
-	}
-
-	Ok(summaries)
-}
-
-fn should_parallelize_fix_scopes(fix_round_scopes: &[FixRoundScope]) -> bool {
-	fix_round_scopes.len() > 1 && fix_scope_files_are_disjoint(fix_round_scopes)
-}
-
-fn fix_scope_files_are_disjoint(fix_round_scopes: &[FixRoundScope]) -> bool {
-	let mut seen_files = BTreeSet::<PathBuf>::new();
-
-	for (scope_files, _scope_options) in fix_round_scopes {
-		for file in scope_files {
-			if !seen_files.insert(file.clone()) {
-				return false;
-			}
-		}
-	}
-
-	true
 }
 
 fn validate_pre_edit_semantic_baseline(
@@ -483,6 +429,7 @@ fn apply_semantic_validation(
 	baseline_error_files: &BTreeSet<PathBuf>,
 	verbose: bool,
 	progress: bool,
+	transaction: &mut EditTransaction,
 ) -> Result<usize> {
 	if progress {
 		eprintln!("vstyle tune: [{scope_label}] validating the edited files.");
@@ -502,6 +449,7 @@ fn apply_semantic_validation(
 		cargo_options,
 		Some(post_edit_stdout),
 		progress,
+		transaction,
 	)?;
 
 	file_fixes.total_applied += semantic_applied;
@@ -521,21 +469,25 @@ fn apply_semantic_validation(
 			&mut file_fixes.import_fallbacks,
 			&mut file_fixes.changed_originals,
 			&mut file_fixes.let_mut_reorder_files,
+			transaction,
 		)?;
 	}
 
-	handle_semantic_validation_fallbacks(SemanticValidationFallbacks {
-		files: &file_fixes.changed_files,
-		semantic_cargo_options: cargo_options,
-		baseline_error_files,
-		post_error_files: (semantic_applied == 0).then_some(&post_edit_error_files),
-		verbose,
-		progress,
-		import_fallbacks: &file_fixes.import_fallbacks,
-		changed_originals: &file_fixes.changed_originals,
-		let_mut_reorder_files: &file_fixes.let_mut_reorder_files,
-		type_alias_rename_files: &file_fixes.type_alias_rename_files,
-	})?;
+	handle_semantic_validation_fallbacks(
+		SemanticValidationFallbacks {
+			files: &file_fixes.changed_files,
+			semantic_cargo_options: cargo_options,
+			baseline_error_files,
+			post_error_files: (semantic_applied == 0).then_some(&post_edit_error_files),
+			verbose,
+			progress,
+			import_fallbacks: &file_fixes.import_fallbacks,
+			changed_originals: &file_fixes.changed_originals,
+			let_mut_reorder_files: &file_fixes.let_mut_reorder_files,
+			type_alias_rename_files: &file_fixes.type_alias_rename_files,
+		},
+		transaction,
+	)?;
 
 	if semantic_applied > 0 || !post_edit_succeeded {
 		let (final_stdout, _final_error_files) =
@@ -546,7 +498,7 @@ fn apply_semantic_validation(
 			)?;
 
 		if semantic::semantic_check_succeeded(&final_stdout) != Some(true) {
-			if recover_without_binding_rewrites(file_fixes, cargo_options, progress)? {
+			if recover_without_binding_rewrites(file_fixes, cargo_options, progress, transaction)? {
 				return Ok(0);
 			}
 
@@ -563,15 +515,17 @@ fn recover_without_binding_rewrites(
 	file_fixes: &mut FileFixApplication,
 	cargo_options: &CargoOptions,
 	progress: bool,
+	transaction: &mut EditTransaction,
 ) -> Result<bool> {
 	let mut applied = 0;
 
 	// A changed binding can break a different file. Restore the complete scope from
 	// its pre-edit sources before retaining independent style edits.
 	for (path, original) in file_fixes.changed_originals.values() {
-		let (text, count, _, _) = apply_filtered_fix_passes(path, original, false, false)?;
+		let (text, count, _, _) =
+			apply_filtered_fix_passes(path, original, false, false, &Arc::default())?;
 
-		fs::write(path, text)?;
+		transaction.rewrite(path, &text)?;
 
 		applied += count;
 	}
@@ -596,17 +550,18 @@ fn recover_without_binding_rewrites(
 
 fn run_fix_round(
 	files: &[PathBuf],
+	scope_options: &CargoOptions,
 	cargo_options: &CargoOptions,
 	verbose: bool,
 	progress: bool,
+	transaction: &mut EditTransaction,
 ) -> Result<FixRoundSummary> {
-	let scope_label = fix_scope_label(cargo_options);
+	let scope_label = fix_scope_label(scope_options);
 
 	if progress {
 		eprintln!("vstyle tune: [{scope_label}] collecting fixes for {} file(s).", files.len());
 	}
 
-	let round_start_snapshot = collect_file_snapshots(files);
 	let collected = collect_file_fixes(files, &scope_label, progress)?;
 
 	if collected.changed_files.is_empty() {
@@ -620,24 +575,28 @@ fn run_fix_round(
 		return Ok(FixRoundSummary::default());
 	}
 
-	let semantic_cargo_options =
-		scoped_semantic_cargo_options(cargo_options, &collected.changed_files)?;
 	let baseline_error_files = validate_pre_edit_semantic_baseline(
 		&collected.changed_files,
-		&semantic_cargo_options,
+		cargo_options,
 		&scope_label,
 		progress,
 	)?;
-	let mut file_fixes = apply_collected_file_fixes(collected)?;
+	let mut file_fixes = apply_collected_file_fixes(collected, transaction)?;
 	let semantic_applied = apply_semantic_validation(
 		&scope_label,
 		&mut file_fixes,
-		&semantic_cargo_options,
+		cargo_options,
 		&baseline_error_files,
 		verbose,
 		progress,
+		transaction,
 	)?;
-	let net_changed_files = changed_files_since_snapshot(&round_start_snapshot);
+	let net_changed_files = file_fixes
+		.changed_originals
+		.values()
+		.filter(|(path, before)| transaction.has_changed_since(path, before))
+		.map(|(path, _)| path.clone())
+		.collect::<Vec<_>>();
 
 	// Count this round as no-op when all edits are eventually rolled back.
 	if file_fixes.total_applied > 0 && net_changed_files.is_empty() {
@@ -671,8 +630,10 @@ fn collect_file_fixes(
 	progress: bool,
 ) -> Result<CollectedFileFixes> {
 	let collect_started = Instant::now();
-	let type_alias_plan = types::TypeAliasRenamePlan::collect(files)?;
-	let outcomes_all = collect_fix_outcomes(files, &type_alias_plan, scope_label, progress)?;
+	let modules = Arc::default();
+	let type_alias_plan = types::TypeAliasRenamePlan::collect(files, &modules)?;
+	let outcomes_all =
+		collect_fix_outcomes(files, &type_alias_plan, scope_label, progress, &modules)?;
 	let changed_files = changed_file_paths(&outcomes_all);
 	let total_applied = outcomes_all.iter().map(|outcome| outcome.applied_count).sum::<usize>();
 
@@ -688,7 +649,10 @@ fn collect_file_fixes(
 	Ok(CollectedFileFixes { outcomes: outcomes_all, changed_files, total_applied })
 }
 
-fn apply_collected_file_fixes(collected: CollectedFileFixes) -> Result<FileFixApplication> {
+fn apply_collected_file_fixes(
+	collected: CollectedFileFixes,
+	transaction: &mut EditTransaction,
+) -> Result<FileFixApplication> {
 	let mut application = FileFixApplication {
 		changed_files: collected.changed_files,
 		total_applied: collected.total_applied,
@@ -699,7 +663,7 @@ fn apply_collected_file_fixes(collected: CollectedFileFixes) -> Result<FileFixAp
 	};
 
 	for outcome in collected.outcomes {
-		apply_file_fix_outcome(outcome, &mut application)?;
+		apply_file_fix_outcome(outcome, &mut application, transaction)?;
 	}
 
 	Ok(application)
@@ -708,11 +672,10 @@ fn apply_collected_file_fixes(collected: CollectedFileFixes) -> Result<FileFixAp
 fn apply_file_fix_outcome(
 	outcome: FileFixOutcome,
 	application: &mut FileFixApplication,
+	transaction: &mut EditTransaction,
 ) -> Result<()> {
-	if let Some(text) = outcome.rewritten_text {
-		fs::write(&outcome.path, text)?;
-	}
-	if let Some(original_text) = outcome.original_text {
+	if let (Some(text), Some(original_text)) = (outcome.rewritten_text, outcome.original_text) {
+		transaction.write(&outcome.path, &original_text, &text)?;
 		application
 			.changed_originals
 			.insert(shared::normalize_path(&outcome.path), (outcome.path.clone(), original_text));
@@ -753,6 +716,7 @@ fn apply_post_semantic_cleanup(
 	import_fallbacks: &mut BTreeMap<PathBuf, ImportFallbackPlan>,
 	changed_originals: &mut BTreeMap<PathBuf, (PathBuf, String)>,
 	let_mut_reorder_files: &mut BTreeSet<PathBuf>,
+	transaction: &mut EditTransaction,
 ) -> Result<usize> {
 	let mut applied_total = 0_usize;
 
@@ -781,7 +745,7 @@ fn apply_post_semantic_cleanup(
 			continue;
 		}
 
-		fs::write(path, &rewritten)?;
+		transaction.write(path, &after_semantic, &rewritten)?;
 
 		applied_total += applied;
 
@@ -811,34 +775,6 @@ fn collect_file_snapshots(files: &[PathBuf]) -> BTreeMap<PathBuf, String> {
 	snapshots
 }
 
-fn restore_file_snapshots(snapshots: &BTreeMap<PathBuf, String>) -> Result<()> {
-	for (path, original) in snapshots {
-		if fs::read_to_string(path).is_ok_and(|current| current == *original) {
-			continue;
-		}
-
-		fs::write(path, original)?;
-	}
-
-	Ok(())
-}
-
-fn changed_files_since_snapshot(snapshots: &BTreeMap<PathBuf, String>) -> Vec<PathBuf> {
-	snapshots
-		.iter()
-		.filter_map(|(path, before)| {
-			fs::read_to_string(path)
-				.ok()
-				.and_then(|after| (after != *before).then_some(path.clone()))
-		})
-		.collect::<Vec<_>>()
-}
-
-#[cfg(test)]
-fn has_net_file_changes(snapshots: &BTreeMap<PathBuf, String>) -> bool {
-	!changed_files_since_snapshot(snapshots).is_empty()
-}
-
 fn has_fixable_violations_in_files(files: &[PathBuf]) -> Result<bool> {
 	for path in files {
 		let Some(ctx) = shared::read_file_context(path)? else {
@@ -854,7 +790,10 @@ fn has_fixable_violations_in_files(files: &[PathBuf]) -> Result<bool> {
 	Ok(false)
 }
 
-fn handle_semantic_validation_fallbacks(ctx: SemanticValidationFallbacks<'_>) -> Result<()> {
+fn handle_semantic_validation_fallbacks(
+	ctx: SemanticValidationFallbacks<'_>,
+	transaction: &mut EditTransaction,
+) -> Result<()> {
 	if ctx.import_fallbacks.is_empty() && ctx.changed_originals.is_empty() {
 		return Ok(());
 	}
@@ -880,8 +819,7 @@ fn handle_semantic_validation_fallbacks(ctx: SemanticValidationFallbacks<'_>) ->
 	{
 		for normalized in ctx.type_alias_rename_files.iter() {
 			if let Some((path, original_text)) = ctx.changed_originals.get(normalized) {
-				fs::write(path, original_text)?;
-
+				transaction.rewrite(path, original_text)?;
 				handled.insert(normalized.clone());
 
 				eprintln!(
@@ -900,8 +838,7 @@ fn handle_semantic_validation_fallbacks(ctx: SemanticValidationFallbacks<'_>) ->
 		if let Some((path, original_text)) = ctx.changed_originals.get(normalized)
 			&& ctx.let_mut_reorder_files.contains(normalized)
 		{
-			fs::write(path, original_text)?;
-
+			transaction.rewrite(path, original_text)?;
 			handled.insert(normalized.clone());
 
 			eprintln!(
@@ -920,8 +857,7 @@ fn handle_semantic_validation_fallbacks(ctx: SemanticValidationFallbacks<'_>) ->
 				continue;
 			}
 
-			fs::write(&import_fallback.path, fallback)?;
-
+			transaction.rewrite(&import_fallback.path, &fallback)?;
 			handled.insert(normalized.clone());
 
 			if ctx.verbose {
@@ -938,7 +874,7 @@ fn handle_semantic_validation_fallbacks(ctx: SemanticValidationFallbacks<'_>) ->
 		}
 
 		if let Some((path, original_text)) = ctx.changed_originals.get(normalized) {
-			fs::write(path, original_text)?;
+			transaction.rewrite(path, original_text)?;
 
 			if ctx.verbose {
 				eprintln!("Reverted {} due to failed semantic validation.", path.display());
@@ -960,6 +896,7 @@ fn collect_fix_outcomes(
 	type_alias_plan: &types::TypeAliasRenamePlan,
 	scope_label: &str,
 	progress: bool,
+	modules: &Arc<ModuleIndex>,
 ) -> Result<Vec<FileFixOutcome>> {
 	let batch_count = files.len().div_ceil(FILE_BATCH_SIZE);
 	let mut outcomes_all = Vec::<FileFixOutcome>::new();
@@ -970,24 +907,12 @@ fn collect_fix_outcomes(
 		let outcomes = batch
 			.par_iter()
 			.map(|file| -> Result<FileFixOutcome> {
-				let original_text = match fs::read_to_string(file) {
-					Ok(text) => text,
-					Err(_) => {
-						return Ok(FileFixOutcome {
-							path: file.clone(),
-							original_text: None,
-							rewritten_text: None,
-							import_fallback_source_text: None,
-							had_let_mut_reorder_edits: false,
-							had_type_alias_rename_edits: false,
-							applied_count: 0,
-						});
-					},
-				};
+				let original_text = fs::read_to_string(file)
+					.map_err(|err| eyre::eyre!("Cannot read {}: {err}.", file.display()))?;
 				let (base_text, type_alias_applied, had_type_alias_rename_edits) =
 					type_alias_plan.apply(file, &original_text)?;
 				let (text, pass_applied, had_import_shortening_edits, had_let_mut_reorder_edits) =
-					apply_fix_passes(file, &base_text, true)?;
+					apply_filtered_fix_passes(file, &base_text, true, true, modules)?;
 				let did_change = text != original_text;
 				let applied_count = if did_change { type_alias_applied + pass_applied } else { 0 };
 				let import_fallback_source_text =
@@ -1046,31 +971,12 @@ fn changed_file_paths(outcomes: &[FileFixOutcome]) -> Vec<PathBuf> {
 		.collect::<Vec<_>>()
 }
 
-fn scoped_semantic_cargo_options(
-	cargo_options: &CargoOptions,
-	changed_files: &[PathBuf],
-) -> Result<CargoOptions> {
-	let mut options = cargo_options.clone();
-
-	if options.workspace
-		&& options.packages.is_empty()
-		&& !changed_files.is_empty()
-		&& let Some(packages) = workspace::package_names_for_files(changed_files)?
-		&& packages.len() == 1
-	{
-		options.workspace = false;
-		options.packages = packages;
-	}
-
-	Ok(options)
-}
-
 fn apply_fix_passes(
 	path: &Path,
 	initial_text: &str,
 	with_import_shortening: bool,
 ) -> Result<(String, usize, bool, bool)> {
-	apply_filtered_fix_passes(path, initial_text, with_import_shortening, true)
+	apply_filtered_fix_passes(path, initial_text, with_import_shortening, true, &Arc::default())
 }
 
 fn apply_filtered_fix_passes(
@@ -1078,6 +984,7 @@ fn apply_filtered_fix_passes(
 	initial_text: &str,
 	with_import_shortening: bool,
 	with_binding_rewrites: bool,
+	modules: &Arc<ModuleIndex>,
 ) -> Result<(String, usize, bool, bool)> {
 	let mut text = initial_text.to_owned();
 	let mut pass = 0_usize;
@@ -1088,9 +995,12 @@ fn apply_filtered_fix_passes(
 	while pass < MAX_FIX_PASSES {
 		pass += 1;
 
-		let Some(ctx) = shared::read_file_context_from_text(path, mem::take(&mut text))? else {
+		let Some(mut ctx) = shared::read_file_context_from_text(path, mem::take(&mut text))? else {
 			break;
 		};
+
+		ctx.modules = Arc::clone(modules);
+
 		let (_violations, mut edits) = rules::collect_filtered_violations(
 			&ctx,
 			true,
@@ -1144,6 +1054,7 @@ fn compute_import_fallback(path: &Path, source_text: &str) -> Result<String> {
 }
 
 fn collect_check_outcomes(files: &[PathBuf]) -> Result<Vec<FileCheckOutcome>> {
+	let modules = Arc::default();
 	let mut outcomes_all = Vec::<FileCheckOutcome>::new();
 
 	for batch in files.chunks(FILE_BATCH_SIZE) {
@@ -1152,7 +1063,9 @@ fn collect_check_outcomes(files: &[PathBuf]) -> Result<Vec<FileCheckOutcome>> {
 			.map(|file| -> Result<FileCheckOutcome> {
 				let violations = if workspace::is_swift_file(file) {
 					swift::collect_violations_from_file(file)?
-				} else if let Some(ctx) = shared::read_file_context(file)? {
+				} else if let Some(mut ctx) = shared::read_file_context(file)? {
+					ctx.modules = Arc::clone(&modules);
+
 					let (found, _edits) = rules::collect_violations(&ctx, false);
 
 					found
