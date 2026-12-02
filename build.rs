@@ -7,9 +7,9 @@ use vergen_gitcl::{Cargo, Emitter, Gitcl};
 fn main() -> Result<(), Box<dyn Error>> {
 	let mut emitter = Emitter::default();
 
-	emitter.add_instructions(&Cargo::builder().target_triple(true).build())?;
+	emitter.fail_on_error().add_instructions(&Cargo::builder().target_triple(true).build())?;
 
-	// Disable the git version when the source checkout metadata is unavailable.
+	// A registry source archive has no Git checkout.
 	if emitter.add_instructions(&Gitcl::builder().sha(true).build()).is_err() {
 		println!("cargo:rustc-env=VERGEN_GIT_SHA=crates.io");
 	}
