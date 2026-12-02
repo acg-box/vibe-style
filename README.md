@@ -239,7 +239,7 @@ Use the GitHub Action to install a release and run a read-only check:
 
 ```yaml
 - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-- uses: acg-box/vibe-style@v0.3.0
+- uses: acg-box/vibe-style@9aa01fc1bb10bcf2f5794bd9348b16f0d6d057b6 # v0.3.0
   with:
     language: rust
     workspace: true
