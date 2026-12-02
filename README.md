@@ -169,7 +169,7 @@ a prebuilt archive or see the [0.3.0 installation notes](https://github.com/acg-
 #### Codex Skill
 
 To install the matching Codex skill, ask Codex to install `skills/vstyle` from
-`acg-box/vibe-style` at tag `v0.3.0`. Use `$vstyle` to request a check or a Rust
+`acg-box/vibe-style` at tag `v0.3.1`. Use `$vstyle` to request a check or a Rust
 fix. The skill uses the repository's style task or an installed vstyle executable.
 
 #### Download Pre-built Binary
@@ -248,7 +248,7 @@ Use the GitHub Action to install a release and run a read-only check:
     language: rust
     workspace: true
     args: --all-features
-    version: v0.3.0
+    version: v0.3.1
 ```
 
 Set `language: swift` to check Swift files. `version` defaults to `latest`.
