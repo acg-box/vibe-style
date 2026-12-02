@@ -7,13 +7,11 @@ use vergen_gitcl::{Cargo, Emitter, Gitcl};
 fn main() -> Result<(), Box<dyn Error>> {
 	let mut emitter = Emitter::default();
 
-	emitter.fail_on_error().add_instructions(&Cargo::builder().target_triple(true).build())?;
-
-	// A registry source archive has no Git checkout.
-	if emitter.add_instructions(&Gitcl::builder().sha(true).build()).is_err() {
-		println!("cargo:rustc-env=VERGEN_GIT_SHA=crates.io");
-	}
-
+	emitter.add_instructions(&Cargo::builder().target_triple(true).build())?;
+	// Cargo packages carry the commit ID in .cargo_vcs_info.json.
+	emitter
+		.default_on_error()
+		.add_instructions(&Gitcl::builder().sha(true).vcs_info_fallback(true).build())?;
 	emitter.emit()?;
 
 	Ok(())

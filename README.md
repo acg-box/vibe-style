@@ -162,10 +162,9 @@ To compile and install the published crate instead, run:
 cargo install vibe-style --locked
 ```
 
-Version 0.3.0 needs its release SHA when you install it from crates.io. On macOS
-or Linux, use `VERGEN_GIT_SHA=9aa01fc cargo install vibe-style --version 0.3.0 --locked`.
-In PowerShell, set `$env:VERGEN_GIT_SHA = "9aa01fc"` before running the Cargo
-command. The prebuilt archives include the release SHA.
+The build script obtains the commit ID from Git in a checkout and from Cargo's
+`.cargo_vcs_info.json` in a packaged crate. For the original 0.3.0 release, use
+a prebuilt archive or see the [0.3.0 installation notes](https://github.com/acg-box/vibe-style/releases/tag/v0.3.0).
 
 #### Codex Skill
 

@@ -31,7 +31,7 @@ lto      = true
 
 [build-dependencies]
 # crates.io
-vergen-gitcl = { version = "~10.1", features = ["cargo"] }
+vergen-gitcl = { version = "~10.1", features = ["cargo", "vcs_info"] }
 
 [dependencies]
 # crates.io
