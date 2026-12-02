@@ -526,6 +526,15 @@ fn import012_allows_crate_keep_alive_import_with_cross_file_path_usage() {
 	fs::write(&helper_path, "pub(crate) fn compile() {\n\tlet _ = regex::Regex::new(\"a+\");\n}\n")
 		.expect("Write helper source.");
 
+	assert!(
+		process::Command::new("git")
+			.current_dir(&root)
+			.args(["init", "--quiet"])
+			.status()
+			.expect("Initialize repository.")
+			.success()
+	);
+
 	let ctx = shared::read_file_context(&main_path).expect("Read context.").expect("Have context.");
 	let (violations, edits) = rules::collect_violations(&ctx, true);
 

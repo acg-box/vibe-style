@@ -107,7 +107,10 @@ The governing Swift applicability map lives in `openwiki/specifications/swift-st
 ## Status
 
 The Rust checker supports syntax analysis, semantic validation, and automatic fixes.
-Swift support covers an initial set of read-only checks. Swift fixes are not implemented.
+Swift checks are read-only. In a pure SwiftPM project, vstyle finds the enclosing
+`Package.swift` and scans Swift files, including untracked sources. It respects
+Git ignore patterns and skips SwiftPM build output. Cargo package and feature
+options apply to Cargo workspaces.
 
 Rule behavior is defined by the checker source and its tests. Run `vstyle coverage`
 for the active rule list. Serde default attributes are preserved, including defaults
@@ -186,8 +189,9 @@ Set `VSTYLE_MAX_IMPORT_SUGGESTION_ROUNDS` to control the number of missing-impor
 suggestion rounds during Rust fixes. The default is `2`. A larger value can require
 more `cargo check --message-format=json` runs.
 
-Tune plans rewrites per package. Each changed scope is validated with the original
-package and feature selection. Cargo owns the build cache and checks source,
+Tune plans rewrites per package and validates each batch with the original
+package and feature selection. If a batch fails, tune retries its packages
+individually to recover valid edits. Cargo owns the build cache and checks source,
 manifest, dependency, and build-script changes before it reuses compiler results.
 vstyle does not store compiler output in a separate persistent cache.
 
@@ -292,7 +296,8 @@ cargo make bench-semantic-vstyle
 
 The release harness builds the local `final-release` binary and measures a temporary
 source snapshot of `HEAD`. Commit source changes before using it to measure those changes.
-The release harness also measures 256 leaf modules and 256 documentation directories.
+The release harness also measures 256 leaf modules, 256 documentation directories,
+and groups of 32 and 128 imported types shared with a child module.
 The semantic harness uses a fixture that requires semantic validation and measures
 cold and warm Cargo builds. Both runs invoke Cargo. A no-op self-check does not measure
 semantic performance. The harnesses share setup and timing code in

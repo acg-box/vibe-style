@@ -38,6 +38,42 @@ EOF
 	done
 }
 
+write_import_fixture() {
+	local root="$1" count="$2" i
+	mkdir -p "$root/src"
+	git -C "$root" init --quiet
+	printf '/target\n' > "$root/.gitignore"
+	cat > "$root/Cargo.toml" <<'EOF'
+[package]
+name = "import-benchmark"
+version = "0.1.0"
+edition = "2021"
+
+[workspace]
+EOF
+	{
+		printf 'pub mod child;\npub mod items;\n\nuse crate::items::{\n'
+		for ((i = 0; i < count; i++)); do
+			printf '    Item%03d,\n' "$i"
+		done
+		printf '};\n'
+		for ((i = 0; i < count; i++)); do
+			printf 'pub fn accept_%03d(_: Item%03d) {}\n' "$i" "$i"
+		done
+	} > "$root/src/lib.rs"
+	{
+		printf 'use crate::{\n'
+		for ((i = 0; i < count; i++)); do
+			printf '    Item%03d,\n' "$i"
+			printf 'pub struct Item%03d;\n' "$i" >> "$root/src/items.rs"
+		done
+		printf '};\n'
+		for ((i = 0; i < count; i++)); do
+			printf 'pub fn child_%03d(_: Item%03d) {}\n' "$i" "$i"
+		done
+	} > "$root/src/child.rs"
+}
+
 summary_file="${log_dir}/summary.txt"
 {
 	benchmark_header
@@ -48,6 +84,11 @@ summary_file="${log_dir}/summary.txt"
 		scaling_root="${fixture_root}/scaling-${kind}"
 		write_scaling_fixture "$scaling_root" "$kind"
 		benchmark_measure "$scaling_root" "${kind}_256" "$binary_path" curate --language rust --workspace
+	done
+	for count in 32 128; do
+		import_root="${fixture_root}/imports-${count}"
+		write_import_fixture "$import_root" "$count"
+		benchmark_measure "$import_root" "imports_${count}" "$binary_path" curate --language rust --workspace
 	done
 } | tee "$summary_file"
 

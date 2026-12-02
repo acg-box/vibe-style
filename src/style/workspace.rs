@@ -10,12 +10,11 @@ use std::{
 
 use cargo_metadata::{MetadataCommand, Package, TargetKind};
 use color_eyre::{Result, eyre};
+use ignore::WalkBuilder;
 
 use crate::style::shared::{self, CargoOptions, StyleLanguage};
 
-type StyleFilesCacheKey = (PathBuf, PathBuf);
-
-type StyleFilesCache = BTreeMap<StyleFilesCacheKey, Vec<PathBuf>>;
+type StyleFilesCache = BTreeMap<PathBuf, Vec<PathBuf>>;
 
 pub(crate) static WORKSPACE_IMPORT_ROOTS: LazyLock<HashSet<String>> = LazyLock::new(|| {
 	let pkg_name = env!("CARGO_PKG_NAME");
@@ -70,7 +69,26 @@ struct WorkspaceLayout {
 }
 
 pub(crate) fn resolve_files(cargo_options: &CargoOptions) -> Result<Vec<PathBuf>> {
-	let workspace_layout = workspace_layout()?;
+	let cwd = current_dir_normalized()?;
+
+	if cargo_options.language == StyleLanguage::Swift
+		&& !cwd.ancestors().any(|dir| dir.join("Cargo.toml").is_file())
+		&& let Some(root) = cwd.ancestors().find(|dir| dir.join("Package.swift").is_file())
+	{
+		if !cargo_options.packages.is_empty()
+			|| !cargo_options.features.is_empty()
+			|| cargo_options.all_features
+			|| cargo_options.no_default_features
+		{
+			return Err(eyre::eyre!(
+				"Cargo package and feature options require a Cargo workspace."
+			));
+		}
+
+		return swift_package_files(root, &cwd);
+	}
+
+	let workspace_layout = workspace_layout_for_dir(&cwd)?;
 	let mut selected_roots = HashSet::new();
 
 	if cargo_options.workspace {
@@ -114,26 +132,24 @@ pub(crate) fn resolve_files(cargo_options: &CargoOptions) -> Result<Vec<PathBuf>
 		}
 	}
 
-	let cwd = current_dir_normalized()?;
 	let style_files = gitignore_visible_style_sources(&workspace_layout.workspace_root)?;
 	let mut files = Vec::new();
 
-	for relative in style_files {
-		let swift = is_swift_file(&relative);
+	for absolute in style_files {
+		let swift = is_swift_file(&absolute);
 
 		if swift != (cargo_options.language == StyleLanguage::Swift) {
 			continue;
 		}
-
-		let absolute = shared::normalize_path(&cwd.join(&relative));
-
 		if (swift && cargo_options.workspace)
 			|| workspace_package_for_path(&workspace_layout, &absolute)
 				.is_some_and(|package| selected_roots.contains(&package.root))
 		{
-			files.push(relative);
+			files.push(path_for_cwd(&absolute, &cwd));
 		}
 	}
+
+	files.sort();
 
 	Ok(files)
 }
@@ -177,93 +193,74 @@ pub(crate) fn package_target_roots(crate_dir: &Path) -> Result<Option<Vec<(PathB
 }
 
 pub(crate) fn package_rust_files_for_path(path: &Path) -> Result<Option<(PathBuf, Vec<PathBuf>)>> {
-	let absolute = if path.is_absolute() {
-		shared::normalize_path(path)
-	} else {
-		let cwd = current_dir_normalized()?;
-
-		shared::normalize_path(&cwd.join(path))
-	};
-
-	if !absolute.is_file() {
-		return Ok(None);
-	}
-
-	let workspace_layout =
-		workspace_layout_for_dir(absolute.parent().unwrap_or_else(|| Path::new("/")))?;
-	let Some(package) = workspace_package_for_path(&workspace_layout, &absolute) else {
+	let absolute = shared::normalize_path(path);
+	let Some(dir) = absolute.parent().filter(|_| absolute.is_file()) else {
 		return Ok(None);
 	};
-	let mut files = Vec::new();
-
-	collect_package_rust_files(&package.root, &mut files)?;
-
-	files.sort();
-	files.dedup();
+	let layout = workspace_layout_for_dir(dir)?;
+	let Some(owner) = workspace_package_for_path(&layout, &absolute) else {
+		return Ok(None);
+	};
+	let files = gitignore_visible_style_sources(&layout.workspace_root)?
+		.into_iter()
+		.filter(|file| file.extension().is_some_and(|ext| ext == "rs"))
+		.filter(|file| {
+			workspace_package_for_path(&layout, file).is_some_and(|p| p.root == owner.root)
+		})
+		.collect();
 
 	Ok(Some((absolute, files)))
 }
 
-fn collect_package_rust_files(dir: &Path, files: &mut Vec<PathBuf>) -> Result<()> {
-	let entries = fs::read_dir(dir).map_err(|err| {
-		eyre::eyre!("Failed to read package directory `{}`: {err}.", dir.display())
-	})?;
+fn swift_package_files(root: &Path, cwd: &Path) -> Result<Vec<PathBuf>> {
+	let walker = WalkBuilder::new(root)
+		.hidden(false)
+		.ignore(false)
+		.require_git(false)
+		.filter_entry(|entry| {
+			let name = entry.file_name();
 
-	for entry in entries {
-		let entry =
-			entry.map_err(|err| eyre::eyre!("Failed to read package directory entry: {err}."))?;
-		let path = entry.path();
-		let file_type = entry.file_type().map_err(|err| {
-			eyre::eyre!("Failed to read file type for package path `{}`: {err}.", path.display())
-		})?;
-		let name = entry.file_name();
-		let name = name.to_string_lossy();
+			name != ".git" && !(entry.depth() == 1 && (name == ".build" || name == ".swiftpm"))
+		})
+		.build();
+	let mut files = Vec::new();
 
-		if file_type.is_dir() {
-			if should_skip_package_scan_dir(name.as_ref()) {
-				continue;
-			}
+	for entry in walker {
+		let entry = entry?;
 
-			collect_package_rust_files(&path, files)?;
-
-			continue;
-		}
-		if file_type.is_file() && path.extension().and_then(|ext| ext.to_str()) == Some("rs") {
-			files.push(shared::normalize_path(&path));
+		if entry.file_type().is_some_and(|kind| kind.is_file()) && is_swift_file(entry.path()) {
+			files.push(path_for_cwd(entry.path(), cwd));
 		}
 	}
 
-	Ok(())
+	files.sort();
+
+	Ok(files)
 }
 
 fn gitignore_visible_style_sources(workspace_root: &Path) -> Result<Vec<PathBuf>> {
-	let cwd = current_dir_normalized()?;
-	let workspace_root = shared::normalize_path(workspace_root);
-	let cache_key = (cwd.clone(), workspace_root.clone());
-
 	if let Some(files) =
-		STYLE_FILES_CACHE.lock().expect("Lock style files cache.").get(&cache_key).cloned()
+		STYLE_FILES_CACHE.lock().expect("Lock style files cache.").get(workspace_root).cloned()
 	{
 		return Ok(files);
 	}
 
 	let mut files = Vec::new();
 
-	collect_gitignore_visible_style_sources(&workspace_root, &cwd, &mut files)?;
+	collect_gitignore_visible_style_sources(workspace_root, &mut files)?;
 
 	files.sort();
 	files.dedup();
-	STYLE_FILES_CACHE.lock().expect("Lock style files cache.").insert(cache_key, files.clone());
+	STYLE_FILES_CACHE
+		.lock()
+		.expect("Lock style files cache.")
+		.insert(workspace_root.to_owned(), files.clone());
 
 	Ok(files)
 }
 
-fn collect_gitignore_visible_style_sources(
-	dir: &Path,
-	cwd: &Path,
-	files: &mut Vec<PathBuf>,
-) -> Result<()> {
-	let mut directories = vec![dir.to_path_buf()];
+fn collect_gitignore_visible_style_sources(root: &Path, files: &mut Vec<PathBuf>) -> Result<()> {
+	let mut directories = vec![root.to_path_buf()];
 
 	while !directories.is_empty() {
 		let mut candidates = Vec::new();
@@ -282,18 +279,18 @@ fn collect_gitignore_visible_style_sources(
 			}
 		}
 
-		let ignored = gitignored_paths(candidates.iter().map(|(path, _)| path.as_path()), cwd)?;
+		let ignored = gitignored_paths(candidates.iter().map(|(path, _)| path.as_path()), root)?;
 
 		for (path, is_dir) in candidates {
-			let relative = path_for_cwd(&path, cwd);
+			let relative = path.strip_prefix(root)?;
 
-			if ignored.contains(&relative) {
+			if ignored.contains(relative) {
 				continue;
 			}
 			if is_dir {
 				directories.push(path);
 			} else {
-				files.push(relative);
+				files.push(path);
 			}
 		}
 	}
@@ -470,8 +467,4 @@ fn current_dir_normalized() -> Result<PathBuf> {
 	let cwd = env::current_dir().map_err(|err| eyre::eyre!("Failed to resolve cwd: {err}."))?;
 
 	Ok(shared::normalize_path(&cwd))
-}
-
-fn should_skip_package_scan_dir(name: &str) -> bool {
-	name == "target" || name.starts_with('.')
 }

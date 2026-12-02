@@ -27,6 +27,37 @@ fn selecting_parent_keeps_nested_member_untouched() {
 }
 
 #[test]
+fn keep_alive_import_uses_only_visible_sources_in_its_own_package() {
+	let root = nested_workspace();
+	let usage = "pub fn value() { external_dep::value(); }\n";
+
+	fs::write(root.join("src/lib.rs"), "use external_dep as _;\n")
+		.expect("Write keep-alive import.");
+	fs::write(root.join("child/src/lib.rs"), usage).expect("Write nested use.");
+	fs::write(root.join(".gitignore"), "/ignored.rs\n/target\n").expect("Ignore generated source.");
+	fs::write(root.join("ignored.rs"), usage).expect("Write ignored use.");
+
+	let curate = || {
+		Command::new(env!("CARGO_BIN_EXE_vstyle"))
+			.current_dir(&root)
+			.args(["curate", "--language", "rust", "-p", "parent"])
+			.output()
+			.expect("Check parent package.")
+	};
+	let result = curate();
+
+	assert!(!result.status.success());
+	assert!(String::from_utf8_lossy(&result.stdout).contains("RUST-STYLE-IMPORT-012"));
+
+	fs::write(root.join("src/visible.rs"), usage).expect("Write visible use.");
+
+	let result = curate();
+
+	assert!(!String::from_utf8_lossy(&result.stdout).contains("RUST-STYLE-IMPORT-012"));
+	assert!(String::from_utf8_lossy(&result.stdout).contains("Checked 2 file(s)"));
+}
+
+#[test]
 fn workspace_tune_preserves_public_library_alias_for_consumers() {
 	let root = nested_workspace();
 	let parent = "pub type MyError = std::io::Error;\n";
@@ -83,6 +114,57 @@ fn workspace_validation_checks_members_without_edits_and_preserves_editor_change
 		fs::read_to_string(note).expect("Read editor save."),
 		"// Saved during validation.\n"
 	);
+}
+
+#[test]
+fn workspace_tune_validates_edits_in_two_packages_together() {
+	let root = nested_workspace();
+	let source = "pub fn number() -> u32 { 12345 }\n";
+	let paths = [root.join("src/lib.rs"), root.join("child/src/lib.rs")];
+
+	for path in &paths {
+		fs::write(path, source).expect("Write numeric fixture.");
+	}
+
+	let result = tune(&root, &["--workspace"]);
+	let stderr = String::from_utf8_lossy(&result.stderr);
+
+	assert!(result.status.success(), "{stderr}");
+	assert_eq!(stderr.matches("validating the pre-edit semantic baseline").count(), 1);
+	assert_eq!(stderr.matches("validating the edited files").count(), 1);
+
+	for path in &paths {
+		assert!(fs::read_to_string(path).expect("Read tuned file.").contains("12_345"));
+	}
+}
+
+#[test]
+fn workspace_recovery_preserves_valid_binding_edits_in_another_package() {
+	let root = nested_workspace();
+	let source = "pub fn make_error() {\n    let value = 12345;\n    let _error = std::io::Error::other(value.to_string());\n}\n";
+
+	fs::write(root.join("src/lib.rs"), source).expect("Write parent source.");
+	fs::write(root.join("child/src/lib.rs"), source).expect("Write child source.");
+	fs::write(
+		root.join("child/build.rs"),
+		r#"fn main() {
+		println!("cargo:rerun-if-changed=src/lib.rs");
+		let text = std::fs::read_to_string("src/lib.rs").expect("Read fixture.");
+		assert!(!text.contains("use "), "reject import in this member");
+	}"#,
+	)
+	.expect("Write build script.");
+
+	let result = tune(&root, &["--workspace"]);
+
+	assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+
+	let parent = fs::read_to_string(root.join("src/lib.rs")).expect("Read parent.");
+	let child = fs::read_to_string(root.join("child/src/lib.rs")).expect("Read child.");
+
+	assert!(parent.contains("use ") && !parent.contains("std::io::Error::other"), "{parent}");
+	assert!(child.contains("std::io::Error::other"), "{child}");
+	assert!(parent.contains("12_345") && child.contains("12_345"));
 }
 
 #[test]

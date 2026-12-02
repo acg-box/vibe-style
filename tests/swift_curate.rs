@@ -192,3 +192,33 @@ fn curate_reports_swift_workspace_violations_from_non_ignored_files() {
 	assert_rust_curate_ignores_swift(&temp_dir);
 	assert_swift_curate_reports_expected_violations(&temp_dir);
 }
+
+#[test]
+fn swiftpm_package_runs_without_cargo_or_git() {
+	let root = Fixture::new("swiftpm");
+	let source = root.join("Sources/App");
+
+	fs::create_dir_all(&source).expect("Create Swift sources.");
+	fs::create_dir_all(root.join(".build")).expect("Create build directory.");
+	fs::write(root.join("Package.swift"), "// swift-tools-version: 6.0\nimport PackageDescription\nlet package = Package(name: \"App\", targets: [.target(name: \"App\")])\n").expect("Write package manifest.");
+	fs::write(source.join("Count.swift"), "let count = 12345\n").expect("Write Swift source.");
+	fs::write(root.join(".gitignore"), "Ignored.swift\n").expect("Write ignore rule.");
+	fs::write(source.join("Ignored.swift"), "let count = 12345\n").expect("Write ignored source.");
+	fs::write(root.join(".build/Generated.swift"), "let count = 12345\n")
+		.expect("Write generated source.");
+
+	for (dir, selector) in [(root.as_ref(), Some("--workspace")), (source.as_path(), None)] {
+		let result = Command::new(env!("CARGO_BIN_EXE_vstyle"))
+			.current_dir(dir)
+			.args(["curate", "--language", "swift"])
+			.args(selector)
+			.output()
+			.expect("Check SwiftPM package.");
+		let stdout = String::from_utf8_lossy(&result.stdout);
+
+		assert_eq!(result.status.code(), Some(1), "{stdout}");
+		assert!(stdout.contains("Count.swift:1:1: [SWIFT-STYLE-NUM-002]"), "{stdout}");
+		assert_eq!(stdout.matches("SWIFT-STYLE-NUM-002").count(), 1);
+		assert!(stdout.contains("Checked 2 file(s)"), "{stdout}");
+	}
+}
