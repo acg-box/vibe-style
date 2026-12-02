@@ -125,7 +125,7 @@ behavior that depends on them.
 - `tests/` owns integration tests and regression fixtures.
 - `scripts/` owns the release and semantic benchmark harnesses.
 - `action.yml` owns the composite GitHub Action.
-- `Makefile.toml` and `.github/workflows/` own local checks, CI, and release jobs.
+- `Makefile.toml` defines local checks. `.github/workflows/release.yml` defines release jobs.
 - `openwiki/` contains generated documentation. Use source code and tests to verify behavior.
 
 ## Usage
@@ -274,8 +274,7 @@ cargo make test-rust
 cargo make lint
 ```
 
-Local tasks and CI use `cargo make check-vstyle` to check the current source with a
-local build. This task runs:
+Run `cargo make check-vstyle` to check the current source with a local build. The task runs:
 
 ```sh
 cargo run --locked --all-features --bin vstyle -- \
@@ -297,9 +296,7 @@ semantic performance. The harnesses share setup and timing code in
 `scripts/benchmark-common.bash` and remove their temporary source directories on exit.
 Set `VSTYLE_BENCH_PROFILE=release` to compare the standard release profile.
 
-The `Benchmarks` workflow stores run artifacts. Use fresh results for comparisons;
-benchmark baselines are not stored in the repository. See the
-[benchmark runbook](openwiki/runbooks/benchmark-tracking.md) for the measurement procedure.
+Use fresh local benchmark results for comparisons.
 
 ### Architecture
 
