@@ -192,4 +192,6 @@ jobs:
       - name: Publish
         env:
           CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+          # Cargo verifies the unpacked crate here, outside the release checkout.
+          CARGO_TARGET_DIR: ${{ runner.temp }}/vibe-style-publish
         run: cargo publish --locked
