@@ -3,7 +3,7 @@ authors     = ["Xavier Lau <x@acg.box>"]
 autobins    = false
 build       = "build.rs"
 categories  = []
-description = "Style checker with Rust syntax and semantic analysis, plus first-batch Swift checks and safe deterministic fixes."
+description = "Style checker for Rust and SwiftPM projects with compiler-validated Rust fixes."
 edition     = "2024"
 homepage    = "https://hack.ink/vibe-style"
 keywords    = []
@@ -12,7 +12,7 @@ name        = "vibe-style"
 readme      = "README.md"
 repository  = "https://github.com/acg-box/vibe-style"
 resolver    = "3"
-version     = "0.2.9"
+version     = "0.3.0"
 
 [[bin]]
 name = "vstyle"

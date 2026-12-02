@@ -18,7 +18,8 @@ Check Rust style with syntax and semantic analysis, run read-only Swift checks, 
 
 - Check Rust module layout, imports, generics, types, logging, spacing, and tests with
   36 stable `RUST-STYLE-*` rule IDs.
-- Run six read-only Swift checks with stable `SWIFT-STYLE-*` rule IDs.
+- Run six read-only Swift checks in SwiftPM packages and mixed Cargo workspaces
+  with stable `SWIFT-STYLE-*` rule IDs.
 - Use `curate` to report violations, `tune` to apply supported Rust fixes, and
   `coverage` to list the implemented rules.
 - Select Cargo packages, workspace scope, and feature flags. Each Rust file belongs
@@ -161,6 +162,12 @@ To compile and install the published crate instead, run:
 cargo install vibe-style --locked
 ```
 
+#### Codex Skill
+
+To install the matching Codex skill, ask Codex to install `skills/vstyle` from
+`acg-box/vibe-style` at tag `v0.3.0`. Use `$vstyle` to request a check or a Rust
+fix. The skill uses the repository's style task or an installed vstyle executable.
+
 #### Download Pre-built Binary
 
 Download an archive from [GitHub Releases](https://github.com/acg-box/vibe-style/releases/latest).
@@ -232,12 +239,12 @@ Use the GitHub Action to install a release and run a read-only check:
 
 ```yaml
 - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-- uses: acg-box/vibe-style@dea96c3de39354f1b42da1a52a37812e525c6f52 # v0.2.9
+- uses: acg-box/vibe-style@9aa01fc1bb10bcf2f5794bd9348b16f0d6d057b6 # v0.3.0
   with:
     language: rust
     workspace: true
     args: --all-features
-    version: v0.2.8
+    version: v0.3.0
 ```
 
 Set `language: swift` to check Swift files. `version` defaults to `latest`.
