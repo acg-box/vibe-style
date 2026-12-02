@@ -9,10 +9,7 @@ use ra_ap_syntax::{
 };
 use regex::Regex;
 
-use crate::style::{
-	module_tree,
-	shared::{self, Edit, FileContext, SNAKE_CASE_RE, Violation},
-};
+use crate::style::shared::{self, Edit, FileContext, SNAKE_CASE_RE, Violation};
 
 const NUMERIC_SUFFIXES: [&str; 14] = [
 	"usize", "isize", "u128", "i128", "u64", "i64", "u32", "i32", "u16", "i16", "u8", "i8", "f64",
@@ -127,9 +124,7 @@ pub(crate) fn check_expect_unwrap(
 		if method_call_in_test_context(&method_call) {
 			continue;
 		}
-		if *external_test_only
-			.get_or_insert_with(|| module_tree::declared_file_is_test_only(&ctx.path))
-		{
+		if *external_test_only.get_or_insert_with(|| ctx.modules.is_test_only(&ctx.path)) {
 			return;
 		}
 

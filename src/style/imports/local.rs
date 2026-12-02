@@ -79,9 +79,7 @@ pub(super) fn check_cfg_test_module_import_rules(
 					&& edit.start >= module_body_start
 					&& edit.end <= module_body_end
 			});
-		let Ok(Some(module_ctx)) =
-			shared::read_file_context_from_text(&ctx.path, module_body_text.to_owned())
-		else {
+		let Ok(Some(module_ctx)) = ctx.with_text(module_body_text.to_owned()) else {
 			continue;
 		};
 		let has_follow_up_group_fix = cfg_test_module_has_follow_up_group_fix(&module_ctx);
@@ -290,16 +288,12 @@ fn import006_target_scope(ctx: &FileContext, use_item: &Use) -> Option<Import006
 
 		let (body_start, body_end) = item_list_body_text_range(&item_list)?;
 		let body_text = ctx.text.get(body_start..body_end)?.to_owned();
-		let scope_ctx = shared::read_file_context_from_text(&ctx.path, body_text).ok()??;
+		let scope_ctx = ctx.with_text(body_text).ok()??;
 
 		return Some(Import006TargetScope { ctx: scope_ctx, offset: body_start, key: body_start });
 	}
 
-	Some(Import006TargetScope {
-		ctx: shared::read_file_context_from_text(&ctx.path, ctx.text.clone()).ok()??,
-		offset: 0,
-		key: 0,
-	})
+	Some(Import006TargetScope { ctx: ctx.with_text(ctx.text.clone()).ok()??, offset: 0, key: 0 })
 }
 
 fn import006_target_scope_has_equivalent_path(ctx: &FileContext, normalized_path: &str) -> bool {
@@ -492,7 +486,7 @@ fn cfg_test_module_has_follow_up_group_fix(ctx: &FileContext) -> bool {
 		return false;
 	}
 
-	let Ok(Some(next_ctx)) = shared::read_file_context_from_text(&ctx.path, rewritten) else {
+	let Ok(Some(next_ctx)) = ctx.with_text(rewritten) else {
 		return false;
 	};
 	let next_use_runs = groups::collect_non_pub_use_runs(&next_ctx);

@@ -158,6 +158,12 @@ fn type_alias_autofix_plan(
 	) {
 		return None;
 	}
+	// A public library name can have consumers outside the selected workspace.
+	if type_alias.visibility().is_some_and(|visibility| visibility.syntax().text() == "pub")
+		&& ctx.modules.is_library_source(&ctx.path)
+	{
+		return None;
+	}
 
 	let alias_name = type_alias.name()?.text().to_string();
 	let resolved_target = renames::resolve_path(ctx, rhs_path)?;

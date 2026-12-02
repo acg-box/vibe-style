@@ -820,11 +820,7 @@ fn derive_symbol_is_unqualified(text: &str, symbol_start: usize) -> bool {
 
 	let prev = bytes[idx - 1];
 
-	if prev.is_ascii_alphanumeric() || prev == b'_' || prev == b':' || prev == b'#' {
-		return false;
-	}
-
-	true
+	!(prev.is_ascii_alphanumeric() || matches!(prev, b'_' | b':' | b'#'))
 }
 
 fn derive_symbol_has_import009_follow(text: &str, symbol_end: usize) -> bool {

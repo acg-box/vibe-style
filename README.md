@@ -21,10 +21,11 @@ Check Rust style with syntax and semantic analysis, run read-only Swift checks, 
 - Run six read-only Swift checks with stable `SWIFT-STYLE-*` rule IDs.
 - Use `curate` to report violations, `tune` to apply supported Rust fixes, and
   `coverage` to list the implemented rules.
-- Select Cargo packages, workspace scope, and feature flags. File discovery follows
-  Git ignore rules and includes untracked source files in the selected scope.
+- Select Cargo packages, workspace scope, and feature flags. Each Rust file belongs
+  to its most specific workspace member. File discovery follows Git ignore rules
+  and includes untracked sources.
 - Validate Rust binding changes with Cargo checks. If a fix or semantic-validation
-  error occurs, `tune` restores all selected source files to their initial contents.
+  error occurs, `tune` restores its own edits and reports conflicts with external saves.
 - Run checks in CI with the composite GitHub Action.
 
 <details>
@@ -113,14 +114,14 @@ for the active rule list. Serde default attributes are preserved, including defa
 on `Option<T>` fields.
 
 Type-alias fixes follow module-qualified type bindings and preserve private target
-paths. Ambiguous bindings need manual changes. Cargo validation checks the selected
-build configuration. Use runtime tests and additional feature configurations for
-behavior that depends on them.
+paths. Ambiguous bindings and public aliases in library modules need manual changes.
+Cargo validation checks the selected build configuration. Use runtime tests and
+additional feature configurations for behavior that depends on them.
 
 ## Workspace Posture
 
 - The root `Cargo.toml` owns the `vibe-style` package, dependencies, and release profiles.
-- `src/main.rs` and `src/cli.rs` provide the `vstyle` and `cargo-vstyle` commands.
+- `src/lib.rs` and `src/cli.rs` share command handling between the two executable entry points.
 - `src/style.rs` and `src/style/` own rule checks, file selection, fixes, and semantic validation.
 - `tests/` owns integration tests and regression fixtures.
 - `scripts/` owns the release and semantic benchmark harnesses.
@@ -185,7 +186,8 @@ Set `VSTYLE_MAX_IMPORT_SUGGESTION_ROUNDS` to control the number of missing-impor
 suggestion rounds during Rust fixes. The default is `2`. A larger value can require
 more `cargo check --message-format=json` runs.
 
-Each semantic validation invokes Cargo. Cargo owns the build cache and checks source,
+Tune plans rewrites per package. Each changed scope is validated with the original
+package and feature selection. Cargo owns the build cache and checks source,
 manifest, dependency, and build-script changes before it reuses compiler results.
 vstyle does not store compiler output in a separate persistent cache.
 
@@ -220,7 +222,7 @@ scan phases, fix rounds, scoped fix batches, and semantic validation.
 | `curate` | Exit `0` when no violations remain; exit `1` when violations are found. |
 | `tune` | Exit `0` after a completed run, including when violations remain. |
 | `tune --strict` | Exit `1` when violations remain. |
-| Internal fix or semantic-validation error | Restore selected source files and return a failure. |
+| Internal fix or semantic-validation error | Restore files written by tune and return a failure. Preserve external edits and report conflicts. |
 
 Use the GitHub Action to install a release and run a read-only check:
 
@@ -290,6 +292,7 @@ cargo make bench-semantic-vstyle
 
 The release harness builds the local `final-release` binary and measures a temporary
 source snapshot of `HEAD`. Commit source changes before using it to measure those changes.
+The release harness also measures 256 leaf modules and 256 documentation directories.
 The semantic harness uses a fixture that requires semantic validation and measures
 cold and warm Cargo builds. Both runs invoke Cargo. A no-op self-check does not measure
 semantic performance. The harnesses share setup and timing code in
@@ -302,7 +305,8 @@ Use fresh local benchmark results for comparisons.
 
 - `src/cli.rs` maps commands, language selection, and Cargo options to the style engine.
 - `src/style.rs` exposes the style engine and rule coverage to the CLI.
-- `src/style/engine.rs` owns check state, fix rounds, semantic recovery, and rollback.
+- `src/style/engine.rs` controls scans, fix rounds, and semantic recovery.
+  `src/style/transaction.rs` records source writes and owns rollback.
 - `src/style/rules.rs` dispatches Rust rules. `shared.rs` owns source contexts and diagnostics;
   `syntax.rs` owns common Rust syntax helpers.
 - `src/style/workspace.rs` owns Cargo package selection and Git ignore file discovery.
