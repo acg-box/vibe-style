@@ -612,6 +612,15 @@ fn build_import009_plan<'a>(
 	qualified_type_paths_by_symbol: &HashMap<String, HashSet<String>>,
 	qualified_value_paths_by_symbol: &HashMap<String, HashSet<String>>,
 ) -> Option<Import009Plan<'a>> {
+	let qualified_types = qualified_type_paths_by_symbol.get(symbol);
+	let qualified_values = qualified_value_paths_by_symbol.get(symbol);
+
+	if qualified_types.is_none_or(HashSet::is_empty)
+		&& qualified_values.is_none_or(HashSet::is_empty)
+	{
+		return None;
+	}
+
 	let equivalent_qualified_paths = import009_equivalent_qualified_paths(ctx, imported_path);
 	let mut type_rewrites = references::unqualified_type_path_rewrites(ctx, symbol, imported_path);
 
@@ -625,20 +634,16 @@ fn build_import009_plan<'a>(
 	let has_unqualified_type_uses = !type_rewrites.is_empty();
 	let has_unqualified_value_uses = !value_rewrites.is_empty();
 	let has_unqualified_uses = has_unqualified_type_uses || has_unqualified_value_uses;
-	let has_any_qualified_type_path =
-		qualified_type_paths_by_symbol.get(symbol).is_some_and(|paths| !paths.is_empty());
-	let has_conflicting_qualified_value_path =
-		qualified_value_paths_by_symbol.get(symbol).is_some_and(|paths| {
-			paths.iter().any(|path| !equivalent_qualified_paths.contains(path.as_str()))
-		});
-	let has_qualified_value_same_path =
-		qualified_value_paths_by_symbol.get(symbol).is_some_and(|paths| {
-			paths.iter().any(|path| equivalent_qualified_paths.contains(path.as_str()))
-		});
-	let has_qualified_type_same_path =
-		qualified_type_paths_by_symbol.get(symbol).is_some_and(|paths| {
-			paths.iter().any(|path| equivalent_qualified_paths.contains(path.as_str()))
-		});
+	let has_any_qualified_type_path = qualified_types.is_some_and(|paths| !paths.is_empty());
+	let has_conflicting_qualified_value_path = qualified_values.is_some_and(|paths| {
+		paths.iter().any(|path| !equivalent_qualified_paths.contains(path.as_str()))
+	});
+	let has_qualified_value_same_path = qualified_values.is_some_and(|paths| {
+		paths.iter().any(|path| equivalent_qualified_paths.contains(path.as_str()))
+	});
+	let has_qualified_type_same_path = qualified_types.is_some_and(|paths| {
+		paths.iter().any(|path| equivalent_qualified_paths.contains(path.as_str()))
+	});
 	let value_uses_record_only = has_unqualified_value_uses
 		&& references::unqualified_value_paths_are_record_only(ctx, symbol);
 	let rewrite_value_only_conflicts = has_unqualified_value_uses
@@ -661,14 +666,13 @@ fn build_import009_plan<'a>(
 
 	let mut qualified_paths = HashSet::new();
 
-	if let Some(paths) = qualified_type_paths_by_symbol.get(symbol) {
+	if let Some(paths) = qualified_types {
 		qualified_paths.extend(paths.iter().cloned());
 	}
-	if let Some(paths) = qualified_value_paths_by_symbol.get(symbol) {
+	if let Some(paths) = qualified_values {
 		qualified_paths.extend(paths.iter().cloned());
 	}
 
-	let has_any_qualified_path = !qualified_paths.is_empty();
 	let has_qualified_same_path =
 		qualified_paths.iter().any(|path| equivalent_qualified_paths.contains(path.as_str()));
 	let has_conflicting_qualified_path =
@@ -682,11 +686,7 @@ fn build_import009_plan<'a>(
 		&& has_unqualified_value_uses
 		&& has_qualified_type_same_path;
 
-	if has_unqualified_uses {
-		if !has_any_qualified_path {
-			return None;
-		}
-	} else if !has_qualified_same_path {
+	if !has_unqualified_uses && !has_qualified_same_path {
 		// Avoid "unused import" style deletion in this rule, because imports can have effects
 		// (for example, trait method resolution) even when the symbol name is not referenced.
 		return None;

@@ -2,6 +2,7 @@ use std::{
 	collections::{BTreeMap, BTreeSet},
 	fs, mem,
 	path::{Path, PathBuf},
+	slice,
 	sync::Arc,
 	time::{Duration, Instant},
 };
@@ -111,7 +112,7 @@ struct FileFixApplication {
 	type_alias_rename_files: BTreeSet<PathBuf>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Default)]
 struct CollectedFileFixes {
 	outcomes: Vec<FileFixOutcome>,
 	changed_files: Vec<PathBuf>,
@@ -181,23 +182,13 @@ fn run_fix_inner(
 			);
 		}
 
-		let mut applied_this_round = 0_usize;
-		let mut requires_follow_up_round = false;
-		let mut changed_files = BTreeSet::<PathBuf>::new();
-
-		for (files, scope_options) in &fix_round_scopes {
-			let scope_summary =
-				run_fix_round(files, scope_options, cargo_options, verbose, progress, transaction)?;
-
-			applied_this_round += scope_summary.applied_count;
-			requires_follow_up_round |= scope_summary.requires_follow_up_round;
-
-			changed_files.extend(scope_summary.changed_files);
-		}
+		let FixRoundSummary {
+			applied_count: applied_this_round,
+			requires_follow_up_round,
+			changed_files,
+		} = run_fix_round(&fix_round_scopes, cargo_options, verbose, progress, transaction)?;
 
 		total_applied += applied_this_round;
-
-		let changed_files = changed_files.into_iter().collect::<Vec<_>>();
 
 		if !changed_files.is_empty() {
 			refresh_check_state_for_files(&changed_files, &mut check_state)?;
@@ -422,8 +413,8 @@ fn validate_pre_edit_semantic_baseline(
 	Ok(error_files)
 }
 
-fn apply_semantic_validation(
-	scope_label: &str,
+fn recover_semantic_errors(
+	post_check: (String, BTreeSet<PathBuf>),
 	file_fixes: &mut FileFixApplication,
 	cargo_options: &CargoOptions,
 	baseline_error_files: &BTreeSet<PathBuf>,
@@ -431,18 +422,9 @@ fn apply_semantic_validation(
 	progress: bool,
 	transaction: &mut EditTransaction,
 ) -> Result<usize> {
-	if progress {
-		eprintln!("vstyle tune: [{scope_label}] validating the edited files.");
-	}
-
+	let scope_label = fix_scope_label(cargo_options);
 	let semantic_started = Instant::now();
-	let (post_edit_stdout, post_edit_error_files) =
-		semantic::collect_compiler_error_files_with_output(
-			&file_fixes.changed_files,
-			cargo_options,
-			progress,
-		)?;
-	let post_edit_succeeded = semantic::semantic_check_succeeded(&post_edit_stdout) == Some(true);
+	let (post_edit_stdout, post_edit_error_files) = post_check;
 	let semantic_phase_start_snapshot = collect_file_snapshots(&file_fixes.changed_files);
 	let semantic_applied = semantic::apply_semantic_fixes(
 		&file_fixes.changed_files,
@@ -489,23 +471,20 @@ fn apply_semantic_validation(
 		transaction,
 	)?;
 
-	if semantic_applied > 0 || !post_edit_succeeded {
-		let (final_stdout, _final_error_files) =
-			semantic::collect_compiler_error_files_with_output(
-				&file_fixes.changed_files,
-				cargo_options,
-				progress,
-			)?;
+	let (final_stdout, _final_error_files) = semantic::collect_compiler_error_files_with_output(
+		&file_fixes.changed_files,
+		cargo_options,
+		progress,
+	)?;
 
-		if semantic::semantic_check_succeeded(&final_stdout) != Some(true) {
-			if recover_without_binding_rewrites(file_fixes, cargo_options, progress, transaction)? {
-				return Ok(0);
-			}
-
-			return Err(eyre::eyre!(
-				"vstyle tune: [{scope_label}] final semantic validation failed after fixer recovery."
-			));
+	if semantic::semantic_check_succeeded(&final_stdout) != Some(true) {
+		if recover_without_binding_rewrites(file_fixes, cargo_options, progress, transaction)? {
+			return Ok(0);
 		}
+
+		return Err(eyre::eyre!(
+			"vstyle tune: [{scope_label}] final semantic validation failed after fixer recovery."
+		));
 	}
 
 	Ok(semantic_applied)
@@ -549,29 +528,32 @@ fn recover_without_binding_rewrites(
 }
 
 fn run_fix_round(
-	files: &[PathBuf],
-	scope_options: &CargoOptions,
+	scopes: &[FixRoundScope],
 	cargo_options: &CargoOptions,
 	verbose: bool,
 	progress: bool,
 	transaction: &mut EditTransaction,
 ) -> Result<FixRoundSummary> {
-	let scope_label = fix_scope_label(scope_options);
+	let scope_label = fix_scope_label(cargo_options);
+	let mut collected = CollectedFileFixes::default();
+	let mut changed_scopes = 0;
 
-	if progress {
-		eprintln!("vstyle tune: [{scope_label}] collecting fixes for {} file(s).", files.len());
+	// Name resolution and edit planning stay local to each Cargo package.
+	for (files, options) in scopes {
+		let plan = collect_file_fixes(files, &fix_scope_label(options), progress)?;
+
+		if !plan.changed_files.is_empty() {
+			changed_scopes += 1;
+
+			collected.changed_files.extend(plan.changed_files);
+
+			collected.total_applied += plan.total_applied;
+
+			collected.outcomes.extend(plan.outcomes);
+		}
 	}
 
-	let collected = collect_file_fixes(files, &scope_label, progress)?;
-
-	if collected.changed_files.is_empty() {
-		if progress {
-			eprintln!(
-				"vstyle tune: [{scope_label}] applied {} fix(es) this round.",
-				collected.total_applied
-			);
-		}
-
+	if changed_scopes == 0 {
 		return Ok(FixRoundSummary::default());
 	}
 
@@ -582,15 +564,58 @@ fn run_fix_round(
 		progress,
 	)?;
 	let mut file_fixes = apply_collected_file_fixes(collected, transaction)?;
-	let semantic_applied = apply_semantic_validation(
-		&scope_label,
-		&mut file_fixes,
+
+	if progress {
+		eprintln!("vstyle tune: [{scope_label}] validating the edited files.");
+	}
+
+	let post_check = semantic::collect_compiler_error_files_with_output(
+		&file_fixes.changed_files,
 		cargo_options,
-		&baseline_error_files,
-		verbose,
 		progress,
-		transaction,
 	)?;
+	let mut semantic_applied = 0;
+
+	if semantic::semantic_check_succeeded(&post_check.0) != Some(true) {
+		if changed_scopes > 1 {
+			// Compiler errors may appear in consumers. Replay one package at a time
+			// so recovery cannot discard a valid rewrite from an unrelated package.
+			for (path, original) in file_fixes.changed_originals.values() {
+				transaction.rewrite(path, original)?;
+			}
+
+			let mut result = FixRoundSummary::default();
+
+			for scope in scopes {
+				let summary = run_fix_round(
+					slice::from_ref(scope),
+					cargo_options,
+					verbose,
+					progress,
+					transaction,
+				)?;
+
+				result.applied_count += summary.applied_count;
+
+				result.changed_files.extend(summary.changed_files);
+
+				result.requires_follow_up_round |= summary.requires_follow_up_round;
+			}
+
+			return Ok(result);
+		}
+
+		semantic_applied = recover_semantic_errors(
+			post_check,
+			&mut file_fixes,
+			cargo_options,
+			&baseline_error_files,
+			verbose,
+			progress,
+			transaction,
+		)?;
+	}
+
 	let net_changed_files = file_fixes
 		.changed_originals
 		.values()

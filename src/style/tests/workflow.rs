@@ -168,8 +168,7 @@ fn run_fix_round_skips_semantic_for_no_change_scope() {
 	fs::write(&path, "fn already_clean() {}\n").expect("seed temp file");
 
 	let summary = super::run_fix_round(
-		slice::from_ref(&path),
-		&CargoOptions::new(StyleLanguage::Rust),
+		&[(vec![path.clone()], CargoOptions::new(StyleLanguage::Rust))],
 		&CargoOptions::new(StyleLanguage::Rust),
 		false,
 		false,
