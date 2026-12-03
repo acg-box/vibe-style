@@ -359,7 +359,7 @@ cargo make bench-semantic-vstyle
 
 The release harness builds the local `final-release` binary and measures a temporary
 source snapshot of `HEAD`. Commit source changes before using it to measure those changes.
-The release harness also measures 256 leaf modules, 256 documentation directories,
+The release harness also measures 256 leaf modules, 256 documentation directories, 500 calls to the same qualified function,
 and groups of 32 and 128 imported types shared with a child module.
 The semantic harness uses a fixture that requires semantic validation and measures
 cold and warm Cargo builds. Both runs invoke Cargo. A no-op self-check does not measure

@@ -17,6 +17,10 @@ pub(super) fn check_ancestor_aliases(
 	edits: &mut Vec<Edit>,
 	emit_edits: bool,
 ) {
+	if !ctx.text.contains("::") {
+		return;
+	}
+
 	let Some(aliases) = ctx.modules.ancestor_aliases(&ctx.path, &ctx.text) else { return };
 
 	for path in ctx.source_file.syntax().descendants().filter_map(Path::cast) {

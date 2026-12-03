@@ -277,15 +277,17 @@ pub(super) fn apply_import004_qualified_function_path_rule(
 	let mut touched_lines = HashSet::new();
 	let mut pending_import_paths = BTreeSet::new();
 	let mut planned_access_paths = HashMap::<String, String>::new();
+	let mut module_plans = HashMap::new();
 
-	for candidate in candidates {
-		let Some(module_access_plan) = import004_preferred_module_access_plan(
-			ctx,
-			None,
-			None,
-			&candidate.parent_module_path,
-			&candidate.module_symbol,
-		) else {
+	for candidate in &candidates {
+		let key = (&candidate.parent_module_path, &candidate.module_symbol);
+		let Some(module_access_plan) = module_plans
+			.entry(key)
+			.or_insert_with(|| {
+				import004_preferred_module_access_plan(ctx, None, None, key.0, key.1)
+			})
+			.as_ref()
+		else {
 			continue;
 		};
 		let shortened_path = format!("{}::{}", module_access_plan.access_path, candidate.leaf_text);
@@ -327,8 +329,8 @@ pub(super) fn apply_import004_qualified_function_path_rule(
 		if module_access_plan.keep_parent_module_import {
 			pending_import_paths.insert(candidate.parent_module_path.clone());
 			planned_access_paths
-				.entry(module_access_plan.access_path)
-				.or_insert(candidate.parent_module_path);
+				.entry(module_access_plan.access_path.clone())
+				.or_insert_with(|| candidate.parent_module_path.clone());
 		}
 	}
 
