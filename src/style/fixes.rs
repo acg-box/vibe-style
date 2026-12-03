@@ -18,7 +18,10 @@ pub(crate) fn apply_edits(text: &mut String, mut edits: Vec<Edit>) -> Result<usi
 
 	let literal_ranges = literal_ranges(text);
 
-	edits.sort_by(|a, b| a.start.cmp(&b.start).then(a.end.cmp(&b.end)).then(a.rule.cmp(b.rule)));
+	// Normalize a use tree before another rule rewrites bindings in that same tree.
+	edits.sort_by_key(|edit| {
+		(edit.start, edit.end, edit.rule != "RUST-STYLE-IMPORT-013", edit.rule)
+	});
 	edits.dedup_by(|a, b| {
 		a.start == b.start && a.end == b.end && a.rule == b.rule && a.replacement == b.replacement
 	});
@@ -187,10 +190,12 @@ fn allows_literal_overlap(rule: &str) -> bool {
 		|| matches!(
 			rule,
 			"RUST-STYLE-MOD-001"
-				| "RUST-STYLE-MOD-002"
+				| "RUST-STYLE-MOD-008"
 				| "RUST-STYLE-MOD-003"
 				| "RUST-STYLE-MOD-005"
-				| "RUST-STYLE-IMPL-003"
+				| "RUST-STYLE-GENERICS-001"
+				| "RUST-STYLE-IMPL-004"
+				| "RUST-STYLE-IMPL-005"
 				| "RUST-STYLE-LET-001"
 		)
 }

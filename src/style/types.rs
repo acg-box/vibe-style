@@ -15,7 +15,8 @@ use crate::style::{
 	syntax,
 };
 
-const RULE_ID: &str = "RUST-STYLE-TYPE-001";
+pub(super) const RULE_ID: &str = "RUST-STYLE-TYPE-001";
+
 const MESSAGE: &str = "Do not use type aliases that only rename another type.";
 
 enum AliasGenericParam {
@@ -191,6 +192,11 @@ fn type_alias_autofix_plan(
 	let alias_is_public = type_alias.visibility().is_some();
 	let definition_edits =
 		alias_definition_edits(ctx, type_alias, rhs_path, &rhs_segments, &target_name)?;
+
+	if definition_edits.iter().any(|edit| ctx.ignores.blocks_edit(edit, &ctx.line_starts)) {
+		return None;
+	}
+
 	let preserve_module =
 		alias_is_public && !(resolved_target.len() == 1 && is_primitive_type_ident(&target_name));
 	let replacement = if preserve_module {

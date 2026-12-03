@@ -2244,3 +2244,16 @@ fn import004_handles_unicode_module_prefixes_in_braced_imports() {
 	assert!(rewritten.contains("包::make();"));
 	assert!(!rewritten.contains("use 包::{make};"));
 }
+
+#[test]
+fn a_derive_and_dyn_trait_with_the_same_path_converge() {
+	let path = Path::new("shared_derive.rs");
+	let input = "use gpui::Action;\n\n#[derive(Action)]\nstruct Request;\n\nfn consume(_: &dyn gpui::Action) {}\n";
+	let (fixed, _, _, _) = engine::apply_fix_passes(path, input, true).expect("Apply fixes.");
+	let ctx = shared::read_file_context_from_text(path, fixed.clone())
+		.expect("Parse source.")
+		.expect("Read context.");
+	let (found, _) = rules::collect_violations(&ctx, false);
+
+	assert!(!found.iter().any(|v| v.fixable), "{fixed}\n{found:?}");
+}

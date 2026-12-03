@@ -793,11 +793,11 @@ fn collect_import008_from_derive_attrs(
 			continue;
 		}
 
-		let is_cfg_test = attr.syntax().ancestors().filter_map(Module::cast).any(|module| {
-			module
-				.attrs()
-				.any(|attr| attr.syntax().text().to_string().replace(' ', "").contains("cfg(test)"))
-		});
+		let is_cfg_test = attr
+			.syntax()
+			.ancestors()
+			.filter_map(Module::cast)
+			.any(|module| syntax::is_test_only(module.attrs()));
 
 		if is_cfg_test {
 			continue;

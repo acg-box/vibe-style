@@ -2,7 +2,6 @@ use std::{
 	collections::{BTreeMap, BTreeSet},
 	fs, mem,
 	path::{Path, PathBuf},
-	slice,
 	sync::Arc,
 	time::{Duration, Instant},
 };
@@ -17,14 +16,15 @@ use crate::style::{
 	shared::{self, CargoOptions, RunSummary, Violation},
 	swift,
 	transaction::EditTransaction,
-	types, workspace,
+	types::{self, RULE_ID},
+	workspace,
 };
 
 type FixRoundScope = (Vec<PathBuf>, CargoOptions);
 
 const FILE_BATCH_SIZE: usize = 64;
 const MAX_FIX_PASSES: usize = 8;
-const MAX_TUNE_ROUNDS: usize = 4;
+const MAX_STALLED_ROUNDS: usize = 4;
 
 #[derive(Debug)]
 struct FileFixOutcome {
@@ -43,50 +43,16 @@ struct ImportFallbackPlan {
 	source_text: String,
 }
 
-#[derive(Clone, Copy, Debug, Default)]
-struct FileViolationCounts {
-	violation_count: usize,
-	unfixable_count: usize,
-}
-
 #[derive(Debug)]
 struct FileCheckOutcome {
 	path: PathBuf,
 	violations: Vec<Violation>,
 }
 
-#[derive(Debug)]
-struct CheckState {
-	counts_by_file: BTreeMap<PathBuf, FileViolationCounts>,
-	violation_count: usize,
-	unfixable_count: usize,
-}
-impl CheckState {
-	fn fixable_count(&self) -> usize {
-		self.violation_count.saturating_sub(self.unfixable_count)
-	}
-
-	fn apply_updates(&mut self, updates: BTreeMap<PathBuf, FileViolationCounts>) {
-		for (path, counts) in updates {
-			let previous = self.counts_by_file.insert(path, counts).unwrap_or_default();
-
-			self.violation_count = self
-				.violation_count
-				.saturating_sub(previous.violation_count)
-				.saturating_add(counts.violation_count);
-			self.unfixable_count = self
-				.unfixable_count
-				.saturating_sub(previous.unfixable_count)
-				.saturating_add(counts.unfixable_count);
-		}
-	}
-}
-
-#[derive(Clone, Debug, Default)]
-struct FixRoundSummary {
-	applied_count: usize,
-	requires_follow_up_round: bool,
-	changed_files: Vec<PathBuf>,
+struct Scan {
+	summary: RunSummary,
+	fixable_files: BTreeSet<PathBuf>,
+	alias_files: BTreeSet<PathBuf>,
 }
 
 struct SemanticValidationFallbacks<'a> {
@@ -120,9 +86,7 @@ struct CollectedFileFixes {
 }
 
 pub(crate) fn run_check(cargo_options: &CargoOptions) -> Result<RunSummary> {
-	let (summary, _state) = run_check_with_state(cargo_options)?;
-
-	Ok(summary)
+	Ok(scan(cargo_options)?.summary)
 }
 
 pub(crate) fn run_fix(
@@ -154,129 +118,70 @@ fn run_fix_inner(
 	progress: bool,
 	transaction: &mut EditTransaction,
 ) -> Result<RunSummary> {
-	let (initial_checked, mut check_state) = run_initial_check(cargo_options, progress)?;
-	let mut total_applied = 0_usize;
-	let mut previous_fixable_count = check_state.fixable_count();
+	let mut checked = scan_with_progress(cargo_options, "initial", progress)?;
 
-	if should_skip_tune_rounds(previous_fixable_count) {
-		if progress {
-			eprintln!(
-				"vstyle tune: initial scan found no fixable violations; skipping fix rounds."
-			);
-		}
-
-		return Ok(initial_checked);
+	if checked.fixable_files.is_empty() {
+		return Ok(checked.summary);
 	}
+	let scopes = resolve_fix_round_scopes(cargo_options)?;
+	let mut applied = 0;
+	let mut fewest_fixable = checked.summary.fixable_count();
+	let mut round_limit = MAX_STALLED_ROUNDS;
 
-	let mut non_decreasing_rounds = 0_usize;
-
-	for round in 0..MAX_TUNE_ROUNDS {
-		let fix_round_scopes = resolve_fix_round_scopes(cargo_options)?;
-
-		if progress {
-			eprintln!(
-				"vstyle tune: round {}/{} with {} scope(s).",
-				round + 1,
-				MAX_TUNE_ROUNDS,
-				fix_round_scopes.len(),
-			);
-		}
-
-		let FixRoundSummary {
-			applied_count: applied_this_round,
-			requires_follow_up_round,
-			changed_files,
-		} = run_fix_round(&fix_round_scopes, cargo_options, verbose, progress, transaction)?;
-
-		total_applied += applied_this_round;
-
-		if !changed_files.is_empty() {
-			refresh_check_state_for_files(&changed_files, &mut check_state)?;
-		}
-
-		let fixable_count = check_state.fixable_count();
-		let needs_follow_up_round =
-			requires_follow_up_round || fixable_count < previous_fixable_count;
-		let (should_stop, next_non_decreasing_rounds) = should_stop_tune_round(
-			applied_this_round,
-			fixable_count,
-			previous_fixable_count,
-			non_decreasing_rounds,
-			needs_follow_up_round,
-		);
-
-		if should_stop {
-			if progress {
-				eprintln!(
-					"vstyle tune: stopping after round {} (applied {}, remaining {}).",
-					round + 1,
-					applied_this_round,
-					fixable_count,
-				);
-			}
-
+	for round in 1.. {
+		if checked.fixable_files.is_empty() || round > round_limit {
 			break;
 		}
 
-		non_decreasing_rounds = next_non_decreasing_rounds;
-		previous_fixable_count = fixable_count;
+		let active: Vec<_> = scopes
+			.iter()
+			.filter(|(files, _)| files.iter().any(|file| checked.fixable_files.contains(file)))
+			.collect();
+
+		if progress {
+			eprintln!("vstyle tune: round {round}/{round_limit} with {} scope(s).", active.len());
+		}
+
+		let count =
+			run_fix_round(&active, &checked, cargo_options, verbose, progress, transaction)?;
+
+		if count == 0 {
+			break;
+		}
+
+		applied += count;
+		// Recheck consumers as well as changed files. This scan is also the final report.
+		checked = scan_with_progress(cargo_options, "final", progress)?;
+
+		if checked.summary.fixable_count() < fewest_fixable {
+			fewest_fixable = checked.summary.fixable_count();
+			round_limit = round + MAX_STALLED_ROUNDS;
+		}
 	}
 
-	let mut checked = run_final_check(cargo_options, initial_checked, total_applied, progress)?;
+	checked.summary.applied_fix_count = applied;
 
-	checked.applied_fix_count = total_applied;
-
-	Ok(checked)
+	Ok(checked.summary)
 }
 
-fn run_initial_check(
-	cargo_options: &CargoOptions,
-	progress: bool,
-) -> Result<(RunSummary, CheckState)> {
+fn scan_with_progress(options: &CargoOptions, stage: &str, progress: bool) -> Result<Scan> {
 	if progress {
-		eprintln!("vstyle tune: starting initial scan.");
+		eprintln!("vstyle tune: starting {stage} scan.");
 	}
 
 	let started = Instant::now();
-	let (summary, state) = run_check_with_state(cargo_options)?;
+	let checked = scan(options)?;
 
 	if progress {
+		let summary = &checked.summary;
+
 		eprintln!(
-			"vstyle tune: initial scan checked {} file(s), found {} violation(s), {} fixable, {} manual ({}).",
+			"vstyle tune: {stage} scan checked {} file(s), found {} violation(s), {} fixable, {} manual ({}).",
 			summary.file_count,
 			summary.violation_count,
-			state.fixable_count(),
+			summary.fixable_count(),
 			summary.unfixable_count,
-			format_duration(started.elapsed()),
-		);
-	}
-
-	Ok((summary, state))
-}
-
-fn run_final_check(
-	cargo_options: &CargoOptions,
-	initial_checked: RunSummary,
-	total_applied: usize,
-	progress: bool,
-) -> Result<RunSummary> {
-	if total_applied == 0 {
-		return Ok(initial_checked);
-	}
-	if progress {
-		eprintln!("vstyle tune: starting final scan.");
-	}
-
-	let started = Instant::now();
-	let checked = run_check(cargo_options)?;
-
-	if progress {
-		eprintln!(
-			"vstyle tune: final scan checked {} file(s), found {} remaining violation(s), {} manual ({}).",
-			checked.file_count,
-			checked.violation_count,
-			checked.unfixable_count,
-			format_duration(started.elapsed()),
+			format_duration(started.elapsed())
 		);
 	}
 
@@ -293,23 +198,21 @@ fn format_duration(duration: Duration) -> String {
 	format!("{}.{:03}s", millis / 1_000, millis % 1_000)
 }
 
-fn run_check_with_state(cargo_options: &CargoOptions) -> Result<(RunSummary, CheckState)> {
+fn scan(cargo_options: &CargoOptions) -> Result<Scan> {
 	let files = workspace::resolve_files(cargo_options)?;
 	let outcomes = collect_check_outcomes(&files)?;
 	let mut violations: Vec<Violation> = Vec::new();
-	let mut counts_by_file = BTreeMap::<PathBuf, FileViolationCounts>::new();
+	let mut fixable_files = BTreeSet::new();
+	let mut alias_files = BTreeSet::new();
 
 	for outcome in outcomes {
-		let counts = FileViolationCounts {
-			violation_count: outcome.violations.len(),
-			unfixable_count: outcome
-				.violations
-				.iter()
-				.filter(|violation| !violation.fixable)
-				.count(),
-		};
+		if outcome.violations.iter().any(|v| v.fixable) {
+			fixable_files.insert(outcome.path.clone());
+		}
+		if outcome.violations.iter().any(|v| v.fixable && v.rule == RULE_ID) {
+			alias_files.insert(outcome.path);
+		}
 
-		counts_by_file.insert(outcome.path.clone(), counts);
 		violations.extend(outcome.violations);
 	}
 
@@ -326,37 +229,8 @@ fn run_check_with_state(cargo_options: &CargoOptions) -> Result<(RunSummary, Che
 		applied_fix_count: 0,
 		output_lines,
 	};
-	let state = CheckState { counts_by_file, violation_count, unfixable_count };
 
-	Ok((summary, state))
-}
-
-fn should_stop_tune_round(
-	applied_this_round: usize,
-	fixable_count: usize,
-	previous_fixable_count: usize,
-	non_decreasing_rounds: usize,
-	requires_follow_up_round: bool,
-) -> (bool, usize) {
-	if applied_this_round == 0 || fixable_count == 0 {
-		return (true, non_decreasing_rounds);
-	}
-	if !requires_follow_up_round {
-		return (true, non_decreasing_rounds);
-	}
-
-	let next_non_decreasing_rounds =
-		if fixable_count < previous_fixable_count { 0 } else { non_decreasing_rounds + 1 };
-
-	if next_non_decreasing_rounds >= 2 {
-		return (true, next_non_decreasing_rounds);
-	}
-
-	(false, next_non_decreasing_rounds)
-}
-
-fn should_skip_tune_rounds(initial_fixable_count: usize) -> bool {
-	initial_fixable_count == 0
+	Ok(Scan { summary, fixable_files, alias_files })
 }
 
 fn resolve_fix_round_scopes(cargo_options: &CargoOptions) -> Result<Vec<FixRoundScope>> {
@@ -528,19 +402,20 @@ fn recover_without_binding_rewrites(
 }
 
 fn run_fix_round(
-	scopes: &[FixRoundScope],
+	scopes: &[&FixRoundScope],
+	checked: &Scan,
 	cargo_options: &CargoOptions,
 	verbose: bool,
 	progress: bool,
 	transaction: &mut EditTransaction,
-) -> Result<FixRoundSummary> {
+) -> Result<usize> {
 	let scope_label = fix_scope_label(cargo_options);
 	let mut collected = CollectedFileFixes::default();
 	let mut changed_scopes = 0;
 
 	// Name resolution and edit planning stay local to each Cargo package.
 	for (files, options) in scopes {
-		let plan = collect_file_fixes(files, &fix_scope_label(options), progress)?;
+		let plan = collect_file_fixes(files, checked, &fix_scope_label(options), progress)?;
 
 		if !plan.changed_files.is_empty() {
 			changed_scopes += 1;
@@ -554,7 +429,7 @@ fn run_fix_round(
 	}
 
 	if changed_scopes == 0 {
-		return Ok(FixRoundSummary::default());
+		return Ok(0);
 	}
 
 	let baseline_error_files = validate_pre_edit_semantic_baseline(
@@ -574,38 +449,27 @@ fn run_fix_round(
 		cargo_options,
 		progress,
 	)?;
-	let mut semantic_applied = 0;
 
 	if semantic::semantic_check_succeeded(&post_check.0) != Some(true) {
 		if changed_scopes > 1 {
-			// Compiler errors may appear in consumers. Replay one package at a time
+			// Compiler errors may appear in consumers. Bisect the failed batch
 			// so recovery cannot discard a valid rewrite from an unrelated package.
 			for (path, original) in file_fixes.changed_originals.values() {
 				transaction.rewrite(path, original)?;
 			}
 
-			let mut result = FixRoundSummary::default();
+			let mut result = 0;
+			let (left, right) = scopes.split_at(scopes.len() / 2);
 
-			for scope in scopes {
-				let summary = run_fix_round(
-					slice::from_ref(scope),
-					cargo_options,
-					verbose,
-					progress,
-					transaction,
-				)?;
-
-				result.applied_count += summary.applied_count;
-
-				result.changed_files.extend(summary.changed_files);
-
-				result.requires_follow_up_round |= summary.requires_follow_up_round;
+			for group in [left, right] {
+				result +=
+					run_fix_round(group, checked, cargo_options, verbose, progress, transaction)?;
 			}
 
 			return Ok(result);
 		}
 
-		semantic_applied = recover_semantic_errors(
+		recover_semantic_errors(
 			post_check,
 			&mut file_fixes,
 			cargo_options,
@@ -625,15 +489,8 @@ fn run_fix_round(
 
 	// Count this round as no-op when all edits are eventually rolled back.
 	if file_fixes.total_applied > 0 && net_changed_files.is_empty() {
-		return Ok(FixRoundSummary::default());
+		return Ok(0);
 	}
-
-	let requires_follow_up_round = if semantic_applied > 0 && !net_changed_files.is_empty() {
-		has_fixable_violations_in_files(&net_changed_files)?
-	} else {
-		false
-	};
-
 	if progress {
 		eprintln!(
 			"vstyle tune: [{scope_label}] applied {} fix(es) this round across {} net changed file(s).",
@@ -642,23 +499,30 @@ fn run_fix_round(
 		);
 	}
 
-	Ok(FixRoundSummary {
-		applied_count: file_fixes.total_applied,
-		requires_follow_up_round,
-		changed_files: net_changed_files,
-	})
+	Ok(file_fixes.total_applied)
 }
 
 fn collect_file_fixes(
 	files: &[PathBuf],
+	checked: &Scan,
 	scope_label: &str,
 	progress: bool,
 ) -> Result<CollectedFileFixes> {
 	let collect_started = Instant::now();
 	let modules = Arc::default();
-	let type_alias_plan = types::TypeAliasRenamePlan::collect(files, &modules)?;
+	let has_alias = files.iter().any(|file| checked.alias_files.contains(file));
+	let type_alias_plan = if has_alias {
+		types::TypeAliasRenamePlan::collect(files, &modules)?
+	} else {
+		types::TypeAliasRenamePlan::default()
+	};
+	let candidates: Vec<_> = files
+		.iter()
+		.filter(|file| has_alias || checked.fixable_files.contains(*file))
+		.cloned()
+		.collect();
 	let outcomes_all =
-		collect_fix_outcomes(files, &type_alias_plan, scope_label, progress, &modules)?;
+		collect_fix_outcomes(&candidates, &type_alias_plan, scope_label, progress, &modules)?;
 	let changed_files = changed_file_paths(&outcomes_all);
 	let total_applied = outcomes_all.iter().map(|outcome| outcome.applied_count).sum::<usize>();
 
@@ -798,21 +662,6 @@ fn collect_file_snapshots(files: &[PathBuf]) -> BTreeMap<PathBuf, String> {
 	}
 
 	snapshots
-}
-
-fn has_fixable_violations_in_files(files: &[PathBuf]) -> Result<bool> {
-	for path in files {
-		let Some(ctx) = shared::read_file_context(path)? else {
-			continue;
-		};
-		let (violations, _edits) = rules::collect_violations(&ctx, false);
-
-		if violations.iter().any(|violation| violation.fixable) {
-			return Ok(true);
-		}
-	}
-
-	Ok(false)
 }
 
 fn handle_semantic_validation_fallbacks(
@@ -1036,8 +885,7 @@ fn apply_filtered_fix_passes(
 
 		if !with_binding_rewrites {
 			edits.retain(|edit| {
-				!edit.rule.starts_with("RUST-STYLE-IMPORT-")
-					&& !matches!(edit.rule, "RUST-STYLE-LET-001" | "RUST-STYLE-MOD-007")
+				!edit.rule.starts_with("RUST-STYLE-IMPORT-") && edit.rule != "RUST-STYLE-LET-001"
 			});
 		}
 		if with_import_shortening {
@@ -1080,69 +928,25 @@ fn compute_import_fallback(path: &Path, source_text: &str) -> Result<String> {
 
 fn collect_check_outcomes(files: &[PathBuf]) -> Result<Vec<FileCheckOutcome>> {
 	let modules = Arc::default();
-	let mut outcomes_all = Vec::<FileCheckOutcome>::new();
 
-	for batch in files.chunks(FILE_BATCH_SIZE) {
-		let outcomes = batch
-			.par_iter()
-			.map(|file| -> Result<FileCheckOutcome> {
-				let violations = if workspace::is_swift_file(file) {
-					swift::collect_violations_from_file(file)?
-				} else if let Some(mut ctx) = shared::read_file_context(file)? {
-					ctx.modules = Arc::clone(&modules);
+	files
+		.par_iter()
+		.map(|file| -> Result<FileCheckOutcome> {
+			let violations = if workspace::is_swift_file(file) {
+				swift::collect_violations_from_file(file)?
+			} else if let Some(mut ctx) = shared::read_file_context(file)? {
+				ctx.modules = Arc::clone(&modules);
 
-					let (found, _edits) = rules::collect_violations(&ctx, false);
+				let (found, _edits) = rules::collect_violations(&ctx, false);
 
-					found
-				} else {
-					Vec::new()
-				};
+				found
+			} else {
+				Vec::new()
+			};
 
-				Ok(FileCheckOutcome { path: file.clone(), violations })
-			})
-			.collect::<Vec<_>>();
-
-		for outcome in outcomes {
-			outcomes_all.push(outcome?);
-		}
-	}
-
-	Ok(outcomes_all)
-}
-
-fn collect_file_violation_counts(
-	files: &[PathBuf],
-) -> Result<BTreeMap<PathBuf, FileViolationCounts>> {
-	let outcomes = collect_check_outcomes(files)?;
-	let mut counts_by_file = BTreeMap::<PathBuf, FileViolationCounts>::new();
-
-	for outcome in outcomes {
-		counts_by_file.insert(
-			outcome.path,
-			FileViolationCounts {
-				violation_count: outcome.violations.len(),
-				unfixable_count: outcome
-					.violations
-					.iter()
-					.filter(|violation| !violation.fixable)
-					.count(),
-			},
-		);
-	}
-
-	Ok(counts_by_file)
-}
-
-fn refresh_check_state_for_files(files: &[PathBuf], check_state: &mut CheckState) -> Result<()> {
-	if files.is_empty() {
-		return Ok(());
-	}
-
-	let updated_counts = collect_file_violation_counts(files)?;
-
-	check_state.apply_updates(updated_counts);
-
-	Ok(())
+			Ok(FileCheckOutcome { path: file.clone(), violations })
+		})
+		.collect()
 }
 
 fn is_import_shortening_rule(rule: &str) -> bool {

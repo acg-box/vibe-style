@@ -10,7 +10,7 @@ use ra_ap_syntax::{
 	ast::{self, HasAttrs, HasName, Module},
 };
 
-use crate::style::workspace;
+use crate::style::{syntax, workspace};
 
 type FileModules = BTreeMap<PathBuf, BTreeSet<ModuleContext>>;
 
@@ -178,11 +178,7 @@ fn collect_module_declarations(
 		let Some(name) = module.name().map(|name| name.text().to_string()) else {
 			continue;
 		};
-		let test_only = owner.test_only
-			|| module.attrs().any(|attr| {
-				attr.syntax().text().to_string().split_whitespace().collect::<String>()
-					== "#[cfg(test)]"
-			});
+		let test_only = owner.test_only || syntax::is_test_only(module.attrs());
 		let mut module_path = owner.path.clone();
 
 		module_path.push(name.clone());

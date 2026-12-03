@@ -10,7 +10,7 @@ use crate::style::{
 	workspace::WORKSPACE_IMPORT_ROOTS,
 };
 
-pub(super) fn apply_import002_normalization_rule(
+pub(super) fn apply_import013_normalization_rule(
 	ctx: &FileContext,
 	violations: &mut Vec<Violation>,
 	edits: &mut Vec<Edit>,
@@ -26,7 +26,7 @@ pub(super) fn apply_import002_normalization_rule(
 		violations,
 		ctx,
 		item.line,
-		"RUST-STYLE-IMPORT-002",
+		"RUST-STYLE-IMPORT-013",
 		"Normalize imports like `use a::{b, b::c}` to `use a::{b::{self, c}}`.",
 		true,
 	);
@@ -39,7 +39,7 @@ pub(super) fn apply_import002_normalization_rule(
 		ctx,
 		item,
 		Some(normalized.as_str()),
-		"RUST-STYLE-IMPORT-002",
+		"RUST-STYLE-IMPORT-013",
 	) {
 		edits.push(edit);
 	}
@@ -115,37 +115,6 @@ pub(super) fn push_import_group_order_spacing_violations(
 	}
 }
 
-pub(super) fn use_origin(path: &str, local_module_roots: &HashSet<String>) -> usize {
-	let trimmed = path.replace("pub ", "");
-	let root = trimmed
-		.trim_start_matches(':')
-		.split(|ch: char| ch == ':' || ch.is_whitespace())
-		.next()
-		.unwrap_or_default();
-	let normalized_root = syntax::normalize_ident(root);
-
-	if matches!(normalized_root, "std" | "core" | "alloc") {
-		0
-	} else if matches!(normalized_root, "crate" | "self" | "super")
-		|| local_module_roots.contains(normalized_root)
-		|| WORKSPACE_IMPORT_ROOTS.contains(normalized_root)
-		|| WORKSPACE_IMPORT_ROOTS.contains(&normalized_root.replace('-', "_"))
-	{
-		2
-	} else {
-		1
-	}
-}
-
-pub(super) fn collect_local_module_roots(ctx: &FileContext) -> HashSet<String> {
-	ctx.top_items
-		.iter()
-		.filter(|item| item.kind == TopKind::Mod)
-		.filter_map(|item| item.name.as_deref())
-		.map(|name| syntax::normalize_ident(name).to_owned())
-		.collect()
-}
-
 pub(super) fn normalize_mixed_self_child_use_path_preserve_self(
 	ctx: &FileContext,
 	path: &str,
@@ -217,13 +186,13 @@ pub(super) fn apply_pub_use_group_rules(
 					violations,
 					ctx,
 					line,
-					"RUST-STYLE-IMPORT-002",
+					"RUST-STYLE-IMPORT-013",
 					"Prefer converging local module re-exports into `pub use self::{...};`.",
 					true,
 				);
 
 				if emit_edits {
-					edits.push(Edit { start, end, replacement, rule: "RUST-STYLE-IMPORT-002" });
+					edits.push(Edit { start, end, replacement, rule: "RUST-STYLE-IMPORT-013" });
 				}
 
 				applied_self_group_edit = true;
@@ -313,9 +282,12 @@ pub(super) fn build_import_group_fix_plans(
 		let Some(entries) = collect_use_run_entries(ctx, run, analysis) else {
 			continue;
 		};
-		let Some((run_start, run_end)) = run_text_range(ctx, run[0], run[run.len() - 1]) else {
+		let Some((mut run_start, run_end)) = run_text_range(ctx, run[0], run[run.len() - 1]) else {
 			continue;
 		};
+
+		run_start += leading_comment_bytes(&ctx.text[run_start..run_end]);
+
 		let Some(original) = ctx.text.get(run_start..run_end) else {
 			continue;
 		};
@@ -446,13 +418,15 @@ pub(super) fn build_import008_insert_edit(
 		let (Some(first), Some(last)) = (run.first(), run.last()) else {
 			return None;
 		};
-		let (_, run_end) = run_text_range(ctx, first, last)?;
-		let insert_pos =
-			paths::item_syntax_text_range(ctx, last).map(|(_, end)| end).unwrap_or(run_end);
+		let (_, insert_pos) = run_text_range(ctx, first, last)?;
 		let last_origin =
 			paths::extract_use_path(ctx, last).map(|path| use_origin(&path, local_module_roots));
 		let first_new_origin = grouped.keys().next().copied();
-		let mut replacement = String::from("\n");
+		let mut replacement = String::new();
+
+		if !ctx.text[..insert_pos].ends_with('\n') {
+			replacement.push('\n');
+		}
 
 		if let (Some(last_origin), Some(first_new_origin)) = (last_origin, first_new_origin)
 			&& last_origin != first_new_origin
@@ -523,6 +497,37 @@ pub(super) fn apply_pending_module_import_path_edits(
 	}
 
 	touched_lines
+}
+
+pub(crate) fn use_origin(path: &str, local_module_roots: &HashSet<String>) -> usize {
+	let trimmed = path.replace("pub ", "");
+	let root = trimmed
+		.trim_start_matches(':')
+		.split(|ch: char| ch == ':' || ch.is_whitespace())
+		.next()
+		.unwrap_or_default();
+	let normalized_root = syntax::normalize_ident(root);
+
+	if matches!(normalized_root, "std" | "core" | "alloc") {
+		0
+	} else if matches!(normalized_root, "crate" | "self" | "super")
+		|| local_module_roots.contains(normalized_root)
+		|| WORKSPACE_IMPORT_ROOTS.contains(normalized_root)
+		|| WORKSPACE_IMPORT_ROOTS.contains(&normalized_root.replace('-', "_"))
+	{
+		2
+	} else {
+		1
+	}
+}
+
+pub(crate) fn collect_local_module_roots(ctx: &FileContext) -> HashSet<String> {
+	ctx.top_items
+		.iter()
+		.filter(|item| item.kind == TopKind::Mod)
+		.filter_map(|item| item.name.as_deref())
+		.map(|name| syntax::normalize_ident(name).to_owned())
+		.collect()
 }
 
 fn normalize_mixed_self_child_use_path(ctx: &FileContext, path: &str) -> Option<String> {
@@ -670,15 +675,18 @@ fn rewrite_mixed_use_segments(
 
 			continue;
 		};
-		let keep_self = force_keep_self
-			|| references::symbol_is_referenced_outside_use(ctx, &head)
-			|| scopes::symbol_referenced_by_child_module(ctx, &head);
+		let keep_self = || {
+			force_keep_self
+				|| references::symbol_is_referenced_outside_use(ctx, &head)
+				|| scopes::symbol_referenced_by_child_module(ctx, &head)
+		};
 
 		if !can_merge_mixed_group(group, idx) {
 			if allow_drop_unused_self
 				&& group.indices.first().copied() == Some(idx)
 				&& group.has_self
-				&& !keep_self
+				&& !group.children.is_empty()
+				&& !keep_self()
 				&& let Some(rewritten_segment) =
 					drop_unused_self_from_nested_use_segment(segment, &head)
 			{
@@ -695,7 +703,7 @@ fn rewrite_mixed_use_segments(
 		}
 
 		let children = dedup_mixed_group_children(group);
-		let combined = if keep_self {
+		let combined = if keep_self() {
 			format!("{head}::{{self, {}}}", children.join(", "))
 		} else {
 			format!("{head}::{{{}}}", children.join(", "))
@@ -889,6 +897,7 @@ fn collect_use_run_entries<'a>(
 		let use_item_analysis = analysis.use_item_analysis(item)?;
 		let (start, end) = shared::item_text_range(ctx, item.start_offset, item.end_offset)?;
 		let block = ctx.text.get(start..end)?;
+		let block = if order == 0 { &block[leading_comment_bytes(block)..] } else { block };
 		let normalized_block = normalize_use_item_block(block)?;
 
 		entries.push(UseEntry {
@@ -900,6 +909,17 @@ fn collect_use_run_entries<'a>(
 	}
 
 	Some(entries)
+}
+
+fn leading_comment_bytes(text: &str) -> usize {
+	text.split_inclusive('\n')
+		.take_while(|line| {
+			let line = line.trim_start();
+
+			line.starts_with("//") && !line.starts_with("///") && !line.starts_with("//!")
+		})
+		.map(str::len)
+		.sum()
 }
 
 fn normalize_use_item_block(block: &str) -> Option<String> {
@@ -1461,7 +1481,7 @@ fn import008_insert_line(ctx: &FileContext) -> usize {
 	let mut saw_leading_mod = false;
 
 	for item in &ctx.top_items {
-		if item.kind == TopKind::Mod && !paths::is_cfg_test_attrs(&item.attrs) {
+		if item.kind == TopKind::Mod && !item.is_test_only {
 			after_leading_mods = item.end_line + 1;
 			saw_leading_mod = true;
 		} else {

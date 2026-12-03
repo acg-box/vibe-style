@@ -62,13 +62,13 @@ mod tests {
 
 	assert!(violations.iter().any(|v| v.rule == "RUST-STYLE-IMPORT-007" && v.fixable));
 	assert!(edits.iter().any(|e| e.rule == "RUST-STYLE-IMPORT-007"));
-	assert!(!edits.iter().any(|e| e.rule == "RUST-STYLE-MOD-007"));
+	assert!(!violations.iter().any(|v| v.rule == "RUST-STYLE-IMPORT-010"));
 
 	let mut rewritten = original.to_owned();
 	let _applied = fixes::apply_edits(&mut rewritten, edits).expect("apply edits");
 
 	assert!(!rewritten.contains("use super::*;"));
-	assert!(rewritten.contains("use super::{"));
+	assert!(rewritten.contains("use crate::"));
 	assert!(rewritten.contains("helper"));
 }
 
@@ -694,7 +694,7 @@ mod nested {
 }
 
 #[test]
-fn import006_cfg_gated_function_local_use_is_reported_non_fixable() {
+fn import006_cfg_gated_function_local_use_preserves_the_gate() {
 	let text = r#"
 #[cfg(feature = "cli")]
 fn sample() {
@@ -714,9 +714,10 @@ fn sample() {
 	assert!(violations.iter().any(|v| {
 		v.rule == "RUST-STYLE-IMPORT-006"
 			&& v.message == "Use items must appear only at file top level or module top level."
-			&& !v.fixable
+			&& v.fixable
 	}));
-	assert!(!edits.iter().any(|e| e.rule == "RUST-STYLE-IMPORT-006"));
+	assert!(edits.iter().any(|e| e.rule == "RUST-STYLE-IMPORT-006"
+		&& e.replacement.contains("#[cfg(feature = \"cli\")]\nuse std::collections::BTreeMap;")));
 }
 
 #[test]

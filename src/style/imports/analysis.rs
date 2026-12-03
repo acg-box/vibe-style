@@ -15,14 +15,20 @@ use crate::style::{
 };
 
 pub(super) fn build_import_analysis<'a>(
-	ctx: &FileContext,
+	ctx: &'a FileContext,
 	use_runs: Vec<Vec<&'a TopItem>>,
 	use_items: Vec<&'a TopItem>,
 ) -> ImportAnalysis<'a> {
-	let use_item_analyses = collect_use_item_analyses(ctx, &use_items);
 	let all_use_items =
 		ctx.top_items.iter().filter(|item| item.kind == TopKind::Use).collect::<Vec<_>>();
-	let all_use_item_analyses = collect_use_item_analyses(ctx, &all_use_items);
+	let mut use_item_analyses = collect_use_item_analyses(ctx, &all_use_items);
+	let imported_symbol_maps = collect_imported_symbol_maps(&use_item_analyses);
+	let selected: HashSet<_> =
+		use_items.iter().map(|item| paths::use_item_lock_key(item)).collect();
+
+	use_item_analyses
+		.retain(|use_item| selected.contains(&paths::use_item_lock_key(use_item.item)));
+
 	let use_item_analysis_by_key = use_item_analyses
 		.iter()
 		.enumerate()
@@ -33,7 +39,7 @@ pub(super) fn build_import_analysis<'a>(
 		// A public re-export also introduces the symbol into the local module namespace. Keep
 		// public uses out of non-public grouping edits, but include them when deciding whether a
 		// qualified path already has an import.
-		imported_symbol_maps: collect_imported_symbol_maps(&all_use_item_analyses),
+		imported_symbol_maps,
 		local_defined_symbols: collect_local_defined_symbols(ctx),
 		local_module_roots: groups::collect_local_module_roots(ctx),
 		qualified_type_paths_by_symbol: collect_qualified_type_paths_by_symbol(ctx),
@@ -54,15 +60,28 @@ pub(super) fn collect_use_item_analyses<'a>(
 		let Some(path) = paths::extract_use_path(ctx, item) else {
 			continue;
 		};
-		let imported_symbols = paths::imported_symbols_from_use_path(&path);
+		let bindings = syntax::parse_use_bindings(&path).unwrap_or_default();
+		let imported_symbols: Vec<_> = bindings
+			.iter()
+			.filter_map(|binding| binding.name.as_deref())
+			.map(|name| syntax::normalize_ident(name).to_owned())
+			.collect();
 		let imported_symbol_set = imported_symbols
 			.iter()
 			.map(|symbol| syntax::normalize_ident(symbol).to_owned())
 			.collect::<HashSet<_>>();
 
 		analyses.push(UseItemAnalysis {
-			imported_full_paths: paths::imported_full_paths_from_use_path(&path),
-			imported_self_full_paths: paths::imported_self_full_paths_from_use_path(&path),
+			imported_full_paths: bindings
+				.iter()
+				.filter(|binding| !binding.is_glob)
+				.map(|binding| binding.path.join("::"))
+				.collect(),
+			imported_self_full_paths: bindings
+				.iter()
+				.filter(|binding| binding.imports_self)
+				.map(|binding| binding.path.join("::"))
+				.collect(),
 			imported_symbol_set,
 			imported_symbols,
 			item,

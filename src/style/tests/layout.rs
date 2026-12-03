@@ -4,7 +4,7 @@ use ra_ap_syntax::{Edition, SourceFile};
 
 use crate::style::{
 	engine::{self, MAX_FIX_PASSES},
-	fixes, module, rules,
+	fixes, module, quality, rules,
 	shared::{self, Edit},
 };
 
@@ -83,7 +83,7 @@ impl<T> Inference<T> {
 }
 
 #[test]
-fn impl003_does_not_flag_std_trait_order_for_unqualified_display_import() {
+fn impl005_does_not_flag_std_trait_order_for_unqualified_display_import() {
 	let original = r#"
 use std::fmt::{Display, Formatter};
 
@@ -99,18 +99,18 @@ impl Display for DispatchError {
 impl std::error::Error for DispatchError {}
 "#;
 	let ctx = shared::read_file_context_from_text(
-		Path::new("impl003_std_display_import_order.rs"),
+		Path::new("impl005_std_display_import_order.rs"),
 		original.to_owned(),
 	)
 	.expect("context")
 	.expect("has ctx");
 	let (violations, _edits) = rules::collect_violations(&ctx, true);
 
-	assert!(!violations.iter().any(|v| v.rule == "RUST-STYLE-IMPL-003"));
+	assert!(!violations.iter().any(|v| v.rule == "RUST-STYLE-IMPL-005"));
 }
 
 #[test]
-fn impl003_fix_reorders_impl_blocks_by_origin_group() {
+fn impl005_fix_reorders_impl_blocks_by_origin_group() {
 	let original = r#"
 struct Sample;
 
@@ -131,20 +131,20 @@ impl Sample {
 impl crate::WorkspaceTrait for Sample {}
 "#;
 	let ctx = shared::read_file_context_from_text(
-		Path::new("impl003_reorder_by_origin_group.rs"),
+		Path::new("impl005_reorder_by_origin_group.rs"),
 		original.to_owned(),
 	)
 	.expect("context")
 	.expect("has ctx");
 	let (violations, edits) = rules::collect_violations(&ctx, true);
 
-	assert!(violations.iter().any(|v| v.rule == "RUST-STYLE-IMPL-003" && v.fixable));
-	assert!(edits.iter().any(|e| e.rule == "RUST-STYLE-IMPL-003"));
+	assert!(violations.iter().any(|v| v.rule == "RUST-STYLE-IMPL-005" && v.fixable));
+	assert!(edits.iter().any(|e| e.rule == "RUST-STYLE-IMPL-005"));
 
-	let impl003_edits =
-		edits.into_iter().filter(|edit| edit.rule == "RUST-STYLE-IMPL-003").collect::<Vec<_>>();
+	let impl005_edits =
+		edits.into_iter().filter(|edit| edit.rule == "RUST-STYLE-IMPL-005").collect::<Vec<_>>();
 	let mut rewritten = original.to_owned();
-	let applied = fixes::apply_edits(&mut rewritten, impl003_edits).expect("apply edits");
+	let applied = fixes::apply_edits(&mut rewritten, impl005_edits).expect("apply edits");
 
 	assert!(applied > 0);
 
@@ -352,7 +352,7 @@ impl RuntimeEvent {
 }
 
 #[test]
-fn mod002_fix_reorders_pub_items_before_non_pub_items() {
+fn mod008_fix_reorders_pub_items_before_non_pub_items() {
 	let original = r#"
 fn internal() -> usize {
 	1
@@ -367,7 +367,7 @@ pub fn external() -> usize {
 		.expect("has ctx");
 	let (violations, edits) = rules::collect_violations(&ctx, true);
 
-	assert!(violations.iter().any(|v| v.rule == "RUST-STYLE-MOD-002" && v.fixable));
+	assert!(violations.iter().any(|v| v.rule == "RUST-STYLE-MOD-008" && v.fixable));
 
 	let mut rewritten = original.to_owned();
 	let applied = fixes::apply_edits(&mut rewritten, edits).expect("apply edits");
@@ -535,7 +535,7 @@ pub mod api_code {
 }
 
 #[test]
-fn mod001_mod002_fix_reorders_use_blocks_split_by_mod_items() {
+fn mod001_mod008_fix_reorders_use_blocks_split_by_mod_items() {
 	let original = r#"use std::sync::LazyLock;
 
 pub mod backoff;
@@ -550,7 +550,7 @@ pub use crate::{
 };
 "#;
 	let ctx = shared::read_file_context_from_text(
-		Path::new("mod001_mod002_split_use_blocks.rs"),
+		Path::new("mod001_mod008_split_use_blocks.rs"),
 		original.to_owned(),
 	)
 	.expect("context")
@@ -562,7 +562,7 @@ pub use crate::{
 		"{violations:#?}"
 	);
 	assert!(
-		violations.iter().any(|v| v.rule == "RUST-STYLE-MOD-002" && v.fixable),
+		violations.iter().any(|v| v.rule == "RUST-STYLE-MOD-008" && v.fixable),
 		"{violations:#?}"
 	);
 	assert!(edits.iter().any(|e| e.rule == "RUST-STYLE-MOD-001"), "{edits:#?}");
@@ -611,13 +611,13 @@ pub mod retry;
 }
 
 #[test]
-fn mod002_fix_inserts_blank_line_between_pub_and_pub_crate_mod_batches() {
+fn space005_fix_inserts_blank_line_between_pub_and_pub_crate_mod_batches() {
 	let original = r#"
 pub mod backoff;
 pub(crate) mod crypto;
 "#;
 	let ctx = shared::read_file_context_from_text(
-		Path::new("mod002_visibility_batch_spacing_mod.rs"),
+		Path::new("space005_visibility_batch_spacing_mod.rs"),
 		original.to_owned(),
 	)
 	.expect("context")
@@ -625,7 +625,7 @@ pub(crate) mod crypto;
 	let (violations, edits) = rules::collect_violations(&ctx, true);
 
 	assert!(violations.iter().any(|v| {
-		v.rule == "RUST-STYLE-MOD-002"
+		v.rule == "RUST-STYLE-SPACE-005"
 			&& v.message
 				== "Insert exactly one blank line between visibility batches within the same item kind."
 			&& v.fixable
@@ -639,14 +639,14 @@ pub(crate) mod crypto;
 }
 
 #[test]
-fn mod002_keeps_existing_blank_line_between_pub_and_pub_crate_mod_batches() {
+fn space005_keeps_existing_blank_line_between_pub_and_pub_crate_mod_batches() {
 	let original = r#"
 pub mod backoff;
 
 pub(crate) mod crypto;
 "#;
 	let ctx = shared::read_file_context_from_text(
-		Path::new("mod002_visibility_batch_spacing_mod_keep.rs"),
+		Path::new("space005_visibility_batch_spacing_mod_keep.rs"),
 		original.to_owned(),
 	)
 	.expect("context")
@@ -661,7 +661,7 @@ pub(crate) mod crypto;
 }
 
 #[test]
-fn mod002_fix_reorders_pub_items_across_interleaved_segments() {
+fn mod008_fix_reorders_pub_items_across_interleaved_segments() {
 	let original = r#"
 fn internal_a() -> usize {
 	1
@@ -674,14 +674,14 @@ pub fn external() -> usize {
 }
 "#;
 	let ctx = shared::read_file_context_from_text(
-		Path::new("mod002_interleaved.rs"),
+		Path::new("mod008_interleaved.rs"),
 		original.to_owned(),
 	)
 	.expect("context")
 	.expect("has ctx");
 	let (violations, edits) = rules::collect_violations(&ctx, true);
 
-	assert!(violations.iter().any(|v| v.rule == "RUST-STYLE-MOD-002" && v.fixable));
+	assert!(violations.iter().any(|v| v.rule == "RUST-STYLE-MOD-008" && v.fixable));
 
 	let mut rewritten = original.to_owned();
 	let applied = fixes::apply_edits(&mut rewritten, edits).expect("apply edits");
@@ -750,21 +750,21 @@ const SANITIZE_SHRINK_LIMIT: f32 = 0.6;
 }
 
 #[test]
-fn mod002_fix_separates_pub_and_non_pub_const_groups() {
+fn mod008_fix_separates_pub_and_non_pub_const_groups() {
 	let original = r#"
 const INTERNAL_LIMIT: usize = 3;
 
 pub const PUBLIC_LIMIT: usize = 5;
 "#;
 	let ctx = shared::read_file_context_from_text(
-		Path::new("mod002_const_compact.rs"),
+		Path::new("mod008_const_compact.rs"),
 		original.to_owned(),
 	)
 	.expect("context")
 	.expect("has ctx");
 	let (violations, edits) = rules::collect_violations(&ctx, true);
 
-	assert!(violations.iter().any(|v| v.rule == "RUST-STYLE-MOD-002" && v.fixable));
+	assert!(violations.iter().any(|v| v.rule == "RUST-STYLE-MOD-008" && v.fixable));
 
 	let mut rewritten = original.to_owned();
 	let applied = fixes::apply_edits(&mut rewritten, edits).expect("apply edits");
@@ -777,13 +777,13 @@ pub const PUBLIC_LIMIT: usize = 5;
 }
 
 #[test]
-fn mod002_fix_inserts_blank_line_between_pub_and_pub_crate_const_batches_without_reorder() {
+fn space005_fix_inserts_blank_line_between_pub_and_pub_crate_const_batches_without_reorder() {
 	let original = r#"
 pub const PUBLIC_LIMIT: usize = 5;
 pub(crate) const CRATE_LIMIT: usize = 3;
 "#;
 	let ctx = shared::read_file_context_from_text(
-		Path::new("mod002_visibility_batch_spacing_const.rs"),
+		Path::new("space005_visibility_batch_spacing_const.rs"),
 		original.to_owned(),
 	)
 	.expect("context")
@@ -791,7 +791,7 @@ pub(crate) const CRATE_LIMIT: usize = 3;
 	let (violations, edits) = rules::collect_violations(&ctx, true);
 
 	assert!(violations.iter().any(|v| {
-		v.rule == "RUST-STYLE-MOD-002"
+		v.rule == "RUST-STYLE-SPACE-005"
 			&& v.message
 				== "Insert exactly one blank line between visibility batches within the same item kind."
 			&& v.fixable
@@ -807,14 +807,14 @@ pub(crate) const CRATE_LIMIT: usize = 3;
 }
 
 #[test]
-fn mod002_keeps_existing_blank_line_between_pub_and_pub_crate_const_batches() {
+fn space005_keeps_existing_blank_line_between_pub_and_pub_crate_const_batches() {
 	let original = r#"
 pub const PUBLIC_LIMIT: usize = 5;
 
 pub(crate) const CRATE_LIMIT: usize = 3;
 "#;
 	let ctx = shared::read_file_context_from_text(
-		Path::new("mod002_visibility_batch_spacing_const_keep.rs"),
+		Path::new("space005_visibility_batch_spacing_const_keep.rs"),
 		original.to_owned(),
 	)
 	.expect("context")
@@ -968,7 +968,7 @@ impl Choice { pub fn value() -> Self { Self::One } }
 		assert!(
 			!violations
 				.iter()
-				.any(|v| matches!(v.rule, "RUST-STYLE-MOD-002" | "RUST-STYLE-MOD-005")),
+				.any(|v| matches!(v.rule, "RUST-STYLE-MOD-008" | "RUST-STYLE-MOD-005")),
 			"{rewritten}\n{violations:?}"
 		);
 		assert!(rewritten.contains("#[derive(Clone)]\nstruct Private;"), "{rewritten}");
@@ -1025,4 +1025,62 @@ fn inline_test_module_edits_preserve_balanced_braces() {
 	assert!(parsed.errors().is_empty(), "{:?}\n{rewritten}", parsed.errors());
 	assert!(rewritten.contains("fn keeps_test"), "{rewritten}");
 	assert!(!rewritten.contains("super::*"), "{rewritten}");
+}
+
+#[test]
+fn function_length_counts_code_lines_and_preserves_multiline_literals() {
+	let mut source = String::from("fn at_limit() {\n");
+
+	source.push_str(&"call(); // explanation\n\n/* comment */\n".repeat(120));
+	source.push_str("}\nfn over_limit() {\n");
+	source.push_str(&"call();\n".repeat(118));
+	source.push_str("let literal = r#\"begin\n// literal content\nend\"#;\n}\n");
+
+	let ctx = shared::read_file_context_from_text(Path::new("length.rs"), source)
+		.expect("Parse source.")
+		.expect("Read Rust source.");
+	let mut findings = Vec::new();
+
+	quality::check_function_length(&ctx, &mut findings);
+
+	assert_eq!(findings.len(), 1);
+	assert!(findings[0].message.contains("121 code lines"));
+}
+
+#[test]
+fn test_module_moves_preserve_textual_macro_scope() {
+	let source = "macro_rules! old { () => { const VALUE: u8 = 1; } }\n#[cfg(test)]\nmod tests { old!(); }\nmacro_rules! old { () => { const VALUE: u8 = 2; } }\nfn production() {}\n";
+	let ctx = shared::read_file_context_from_text(Path::new("macro_scope.rs"), source.to_owned())
+		.expect("Parse source.")
+		.expect("Read Rust source.");
+	let (findings, edits) = rules::collect_violations(&ctx, true);
+
+	assert!(findings.iter().any(|v| v.rule == "RUST-STYLE-MOD-001" && !v.fixable));
+	assert!(!edits.iter().any(|e| e.rule == "RUST-STYLE-MOD-001"));
+}
+
+#[test]
+fn inline_visibility_gaps_have_one_owner_and_respect_scoped_exceptions() {
+	let source = "mod nested {\n    pub const A: u8 = 1;\n\n\n    const B: u8 = 2;\n}\n";
+
+	for (selector, count) in [
+		("", 1),
+		("// vstyle:off RUST-STYLE-SPACE-005\n", 0),
+		("// vstyle:off RUST-STYLE-MOD-002\n", 0),
+	] {
+		let text = format!("{selector}{source}");
+		let ctx = shared::read_file_context_from_text(Path::new("layout.rs"), text.clone())
+			.expect("Read context.")
+			.expect("Parse source.");
+		let (found, edits) = rules::collect_violations(&ctx, true);
+
+		assert_eq!(found.iter().filter(|v| v.rule == "RUST-STYLE-SPACE-005").count(), count);
+		assert!(!found.iter().any(|v| v.rule == "RUST-STYLE-SPACE-003"));
+
+		let mut rewritten = text.clone();
+
+		fixes::apply_edits(&mut rewritten, edits).expect("Apply edits.");
+
+		assert_eq!(rewritten, if count == 0 { text } else { text.replace("\n\n\n", "\n\n") });
+	}
 }

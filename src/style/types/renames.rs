@@ -235,7 +235,11 @@ fn collect_usage_edits(
 			Edit { start, end, replacement, rule: RULE_ID }
 		};
 
-		edits.push(edit);
+		if ctx.ignores.blocks_edit(&edit, &ctx.line_starts) {
+			blocked.insert(key);
+		} else {
+			edits.push(edit);
+		}
 	}
 
 	(edits, blocked)

@@ -307,11 +307,20 @@ fn apply_missing_import_suggestions(
 	let original = fs::read_to_string(path)?;
 	let mut text = original.clone();
 	let mut applied = 0_usize;
+	let ctx = if original.contains("// vstyle:") {
+		shared::read_file_context_from_text(path, original.clone())?
+	} else {
+		None
+	};
 	let mut ordered = suggestions.to_vec();
 
 	ordered.sort_by_key(|suggestion| Reverse(suggestion.line));
 
 	for suggestion in ordered {
+		if ctx.as_ref().is_some_and(|ctx| ctx.ignores.blocks_import_suggestion(suggestion.line)) {
+			continue;
+		}
+
 		let line_start = line_start_offset(&text, suggestion.line).unwrap_or(0);
 		let indent = indentation_of_line_at(&text, line_start);
 		let mut block = String::new();

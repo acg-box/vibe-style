@@ -10,7 +10,11 @@ mod references;
 mod scopes;
 mod shortening;
 
-pub(crate) use scopes::exported_symbols_from_super_scope;
+pub(crate) use self::{
+	groups::{collect_local_module_roots, use_origin},
+	paths::imported_symbols_from_use_path,
+};
+#[cfg(test)] pub(crate) use scopes::exported_symbols_from_super_scope;
 
 use std::collections::{HashMap, HashSet};
 
@@ -172,36 +176,24 @@ pub(crate) fn check_import_rules(
 	groups::apply_pub_use_group_rules(ctx, violations, edits, emit_edits);
 
 	let use_items = use_runs.iter().flat_map(|run| run.iter().copied()).collect::<Vec<_>>();
-	let import010_fixed_lines =
-		scopes::apply_import010_no_super_use_rule(ctx, violations, edits, emit_edits, &use_items);
-	let import007_fixed_lines =
-		scopes::apply_import007_no_glob_use_rule(ctx, violations, edits, emit_edits, &use_items);
+	let scoped_import_lines =
+		scopes::check_scoped_imports(ctx, violations, edits, emit_edits, &use_items);
 
 	if ctx.path.file_name().is_some_and(|name| name == "error.rs") {
 		return;
 	}
 
 	let analysis = analysis::build_import_analysis(ctx, use_runs, use_items);
-	let mut use_item_skip_lines = HashSet::new();
-
-	use_item_skip_lines.extend(import010_fixed_lines.iter().copied());
-	use_item_skip_lines.extend(import007_fixed_lines.iter().copied());
-
 	let import004_fixed_lines = planning::apply_use_item_rules(
 		ctx,
 		violations,
 		edits,
 		emit_edits,
 		&analysis.use_item_analyses,
-		&use_item_skip_lines,
+		&scoped_import_lines,
 		with_import_shortening,
 	);
 
-	qualification::push_import004_ambiguous_symbol_violations(
-		ctx,
-		violations,
-		&analysis.imported_symbol_maps,
-	);
 	aliases::apply_import012_crate_keep_alive_rule(
 		ctx,
 		violations,
@@ -226,14 +218,12 @@ pub(crate) fn check_import_rules(
 		edits,
 		emit_edits,
 		&analysis,
-		&use_item_skip_lines,
+		&scoped_import_lines,
 	);
 	let import008_group_skip_lines =
 		shortening::apply_import008_rules(ctx, violations, edits, emit_edits, &analysis);
-	let mut import_group_skip_lines = HashSet::new();
+	let mut import_group_skip_lines = scoped_import_lines;
 
-	import_group_skip_lines.extend(import010_fixed_lines);
-	import_group_skip_lines.extend(import007_fixed_lines);
 	import_group_skip_lines.extend(import004_fixed_lines);
 	import_group_skip_lines.extend(import004_qualified_path_fixed_lines);
 	import_group_skip_lines.extend(import009_fixed_lines);

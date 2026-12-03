@@ -7,8 +7,8 @@ use std::{
 use ra_ap_syntax::{
 	AstNode as _, Edition, SyntaxKind, SyntaxNode,
 	ast::{
-		self, Attr, HasName as _, HasVisibility as _, Item, MacroCall, Meta, Module, NameRef,
-		TokenTree, Use, UseTree,
+		self, Attr, HasAttrs as _, HasName as _, HasVisibility as _, Item, MacroCall, Meta, Module,
+		NameRef, TokenTree, Use, UseTree,
 	},
 };
 use regex::Regex;
@@ -20,11 +20,7 @@ use crate::style::{
 	syntax, workspace,
 };
 
-pub(crate) fn exported_symbols_from_super_scope(use_item: &Use) -> Option<BTreeSet<String>> {
-	exported_symbols_from_super_scope_impl(use_item)
-}
-
-pub(super) fn apply_import010_no_super_use_rule(
+pub(super) fn check_scoped_imports(
 	ctx: &FileContext,
 	violations: &mut Vec<Violation>,
 	edits: &mut Vec<Edit>,
@@ -35,120 +31,51 @@ pub(super) fn apply_import010_no_super_use_rule(
 	let mut fixed_top_level_lines = HashSet::new();
 
 	for use_item in ctx.source_file.syntax().descendants().filter_map(Use::cast) {
-		let Some(use_tree) = use_item.use_tree() else {
-			continue;
-		};
-		let use_path = use_tree.syntax().text().to_string();
-		let start = usize::from(use_item.syntax().text_range().start());
-		let end = usize::from(use_item.syntax().text_range().end());
+		let Some(tree) = use_item.use_tree() else { continue };
+		let path = tree.syntax().text().to_string();
+		let range = use_item.syntax().text_range();
+		let start = usize::from(range.start());
+		let end = usize::from(range.end());
 		let line = shared::line_from_offset(&ctx.line_starts, start);
 
-		if let Some((super_depth, tail)) = leading_super_depth_and_tail(&use_path) {
-			let current_module_path = current_module_path_segments(ctx, &use_item);
-			let replacement_path = current_module_path.as_ref().and_then(|path| {
-				let parent_depth = path.len().checked_sub(super_depth)?;
-
-				resolve_parent_use_tail(&path[..parent_depth], tail)
-			});
-			let replacement_path = replacement_path.filter(|_| {
-				// Keep the parent glob available until named trait aliases are normalized.
-				super_depth != 1 || tail != "*" || parent_scope_trait_symbols(&use_item).is_some()
-			});
-			let fixable = replacement_path.is_some();
+		if tree
+			.syntax()
+			.descendants()
+			.filter_map(UseTree::cast)
+			.any(|branch| branch.star_token().is_some())
+		{
+			let replacement = glob_item_replacement(ctx, &use_item, &path);
 
 			shared::push_violation(
 				violations,
 				ctx,
 				line,
-				"RUST-STYLE-IMPORT-010",
-				"Do not use `super` imports; use crate-absolute imports.",
-				fixable,
+				"RUST-STYLE-IMPORT-007",
+				"Glob imports are not allowed; import explicit symbols.",
+				replacement.is_some(),
 			);
 
-			if !emit_edits || !fixable {
+			if let Some(replacement) = replacement {
+				if emit_edits {
+					let (start, end) = if replacement.is_empty() {
+						shared::item_text_range(ctx, start, end).unwrap_or((start, end))
+					} else {
+						(start, end)
+					};
+
+					edits.push(Edit { start, end, replacement, rule: "RUST-STYLE-IMPORT-007" });
+
+					if top_use_lines.contains(&line) {
+						fixed_top_level_lines.insert(line);
+					}
+				}
+
 				continue;
 			}
-
-			let Some(replacement_path) = replacement_path else {
-				continue;
-			};
-			let replacement = paths::rewrite_use_item_with_path(
-				&use_item.syntax().text().to_string(),
-				&replacement_path,
-			);
-			let Some(replacement) = replacement else {
-				continue;
-			};
-
-			edits.push(Edit { start, end, replacement, rule: "RUST-STYLE-IMPORT-010" });
-
-			if top_use_lines.contains(&line) {
-				fixed_top_level_lines.insert(line);
-			}
-
-			continue;
-		}
-	}
-
-	fixed_top_level_lines
-}
-
-pub(super) fn apply_import007_no_glob_use_rule(
-	ctx: &FileContext,
-	violations: &mut Vec<Violation>,
-	edits: &mut Vec<Edit>,
-	emit_edits: bool,
-	use_items: &[&TopItem],
-) -> HashSet<usize> {
-	let top_use_lines = use_items.iter().map(|item| item.line).collect::<HashSet<_>>();
-	let mut fixed_top_level_lines = HashSet::new();
-
-	for use_item in ctx.source_file.syntax().descendants().filter_map(Use::cast) {
-		let Some(use_tree) = use_item.use_tree() else {
-			continue;
-		};
-		let use_path = use_tree.syntax().text().to_string();
-
-		if !use_path.contains('*') {
-			continue;
 		}
 
-		let start = usize::from(use_item.syntax().text_range().start());
-		let end = usize::from(use_item.syntax().text_range().end());
-		let line = shared::line_from_offset(&ctx.line_starts, start);
-		let replacement = if paths::compact_path_for_match(&use_path) == "super::*" {
-			build_parent_glob_item_replacement(ctx, &use_item)
-		} else if let Some(replacement) =
-			build_crate_glob_item_replacement(ctx, &use_item, &use_path)
-		{
-			Some(replacement)
-		} else {
-			build_glob_use_replacement(ctx, &use_item, &use_path)
-				.and_then(|replacement_path| {
-					paths::rewrite_use_item_with_path(
-						&use_item.syntax().text().to_string(),
-						&replacement_path,
-					)
-				})
-				.or_else(|| build_mixed_crate_glob_item_replacement(ctx, &use_item))
-		};
-		let fixable = replacement.is_some();
-
-		shared::push_violation(
-			violations,
-			ctx,
-			line,
-			"RUST-STYLE-IMPORT-007",
-			"Glob imports are not allowed; import explicit symbols.",
-			fixable,
-		);
-
-		if !emit_edits {
-			continue;
-		}
-
-		if let Some(replacement) = replacement {
-			edits.push(Edit { start, end, replacement, rule: "RUST-STYLE-IMPORT-007" });
+		if let Some(edit) = super_import_edit(ctx, &use_item, &path, violations, emit_edits) {
+			edits.push(edit);
 
 			if top_use_lines.contains(&line) {
 				fixed_top_level_lines.insert(line);
@@ -260,7 +187,7 @@ pub(super) fn symbol_referenced_by_child_module(ctx: &FileContext, symbol: &str)
 	symbol_referenced_by_descendant(ctx, ctx.source_file.syntax(), owner, symbol)
 }
 
-fn exported_symbols_from_super_scope_impl(use_item: &Use) -> Option<BTreeSet<String>> {
+pub(crate) fn exported_symbols_from_super_scope(use_item: &Use) -> Option<BTreeSet<String>> {
 	let current_module = use_item.syntax().ancestors().find_map(Module::cast)?;
 	let current_module_item_list = current_module.item_list()?;
 	let current_module_name = current_module.name().map(|name| name.text().to_string());
@@ -285,6 +212,81 @@ fn exported_symbols_from_super_scope_impl(use_item: &Use) -> Option<BTreeSet<Str
 		.collect::<BTreeSet<_>>();
 
 	Some(used)
+}
+
+fn super_import_edit(
+	ctx: &FileContext,
+	use_item: &Use,
+	use_path: &str,
+	violations: &mut Vec<Violation>,
+	emit_edits: bool,
+) -> Option<Edit> {
+	let range = use_item.syntax().text_range();
+	let (start, end) = (usize::from(range.start()), usize::from(range.end()));
+	let line = shared::line_from_offset(&ctx.line_starts, start);
+
+	if let Some((super_depth, tail)) = leading_super_depth_and_tail(use_path) {
+		let current_module_path = current_module_path_segments(ctx, use_item);
+		let replacement_path = current_module_path.as_ref().and_then(|path| {
+			let parent_depth = path.len().checked_sub(super_depth)?;
+
+			resolve_parent_use_tail(&path[..parent_depth], tail)
+		});
+		let replacement_path = replacement_path.filter(|_| {
+			// Keep the parent glob available until named trait aliases are normalized.
+			super_depth != 1
+				|| tail != "*"
+				|| (use_item.syntax().ancestors().find_map(Module::cast).is_none()
+					&& current_module_path.as_ref().is_some_and(|path| {
+						path.split_last().is_some_and(|(_, owner)| {
+							resolve_crate_module_scope(ctx, owner).is_some()
+						})
+					}))
+				|| parent_scope_trait_symbols(use_item).is_some()
+		});
+		let fixable = replacement_path.is_some();
+
+		shared::push_violation(
+			violations,
+			ctx,
+			line,
+			"RUST-STYLE-IMPORT-010",
+			"Do not use `super` imports; use crate-absolute imports.",
+			fixable,
+		);
+
+		if !emit_edits || !fixable {
+			return None;
+		}
+
+		let replacement_path = replacement_path?;
+		let replacement = paths::rewrite_use_item_with_path(
+			&use_item.syntax().text().to_string(),
+			&replacement_path,
+		);
+		let replacement = replacement?;
+
+		return Some(Edit { start, end, replacement, rule: "RUST-STYLE-IMPORT-010" });
+	}
+
+	None
+}
+
+fn glob_item_replacement(ctx: &FileContext, use_item: &Use, use_path: &str) -> Option<String> {
+	if paths::compact_path_for_match(use_path) == "super::*" {
+		build_parent_glob_item_replacement(ctx, use_item)
+	} else if let Some(replacement) = build_crate_glob_item_replacement(ctx, use_item, use_path) {
+		Some(replacement)
+	} else {
+		build_glob_use_replacement(ctx, use_item, use_path)
+			.and_then(|replacement_path| {
+				paths::rewrite_use_item_with_path(
+					&use_item.syntax().text().to_string(),
+					&replacement_path,
+				)
+			})
+			.or_else(|| build_mixed_crate_glob_item_replacement(ctx, use_item))
+	}
 }
 
 fn parent_scope_trait_symbols(use_item: &Use) -> Option<HashSet<String>> {
@@ -414,6 +416,10 @@ fn scope_glob_symbol_conditions(
 }
 
 fn build_parent_glob_item_replacement(ctx: &FileContext, use_item: &Use) -> Option<String> {
+	if use_item.visibility().is_some() {
+		return None;
+	}
+
 	let names = exported_symbols_from_super_scope(use_item)?;
 	let mut owner = current_module_path_segments(ctx, use_item)?;
 
@@ -421,7 +427,6 @@ fn build_parent_glob_item_replacement(ctx: &FileContext, use_item: &Use) -> Opti
 
 	build_scoped_glob_item_replacement(
 		use_item,
-		"super",
 		&crate_absolute_use_path(&owner, ""),
 		names,
 		&parent_scope_items(use_item)?,
@@ -431,7 +436,6 @@ fn build_parent_glob_item_replacement(ctx: &FileContext, use_item: &Use) -> Opti
 fn build_scoped_glob_item_replacement(
 	use_item: &Use,
 	prefix: &str,
-	source_prefix: &str,
 	names: BTreeSet<String>,
 	items: &[Item],
 ) -> Option<String> {
@@ -451,10 +455,23 @@ fn build_scoped_glob_item_replacement(
 		groups.entry(condition).or_default().push(name);
 	}
 
-	let mut imports = anonymous_glob_imports(use_item, source_prefix, items)?;
+	let mut imports = anonymous_glob_imports(use_item, prefix, items)?;
 
 	if groups.is_empty() && imports.is_empty() {
-		return None;
+		let module = use_item.syntax().parent()?.parent().and_then(Module::cast)?;
+
+		return (use_item.visibility().is_none()
+			&& use_item
+				.use_tree()?
+				.syntax()
+				.text()
+				.to_string()
+				.split_whitespace()
+				.collect::<String>()
+				== "super::*"
+			&& module.name().is_some_and(|name| name.text() == "tests")
+			&& syntax::is_test_only(module.attrs()))
+		.then(String::new);
 	}
 
 	let raw = use_item.syntax().text().to_string();
@@ -595,11 +612,19 @@ fn build_crate_glob_item_replacement(
 	let items = scope
 		.children()
 		.filter_map(Item::cast)
-		.filter(|item| caller.starts_with(&segments) || module_item_is_pub(item))
+		.filter(|item| {
+			module_item_is_pub(item)
+				|| use_item.visibility().is_none() && caller.starts_with(&segments)
+		})
 		.collect::<Vec<_>>();
 	let mut symbols = BTreeSet::new();
 
 	collect_scope_symbols_from_items(items.iter().cloned(), &mut symbols)?;
+
+	if use_item.visibility().is_some() {
+		// A re-export supplies downstream callers even if the name is unused in this file.
+		return build_scoped_glob_item_replacement(use_item, prefix, symbols, &items);
+	}
 
 	let mut traits = scope_trait_symbols(&items)?;
 
@@ -631,7 +656,7 @@ fn build_crate_glob_item_replacement(
 				|| symbol_referenced_by_descendant(ctx, &local_scope, &caller, name))
 	});
 
-	build_scoped_glob_item_replacement(use_item, prefix, prefix, symbols, &items)
+	build_scoped_glob_item_replacement(use_item, prefix, symbols, &items)
 }
 
 fn crate_scope_trait_symbols(
@@ -729,7 +754,10 @@ fn resolve_inline_module_scope(
 fn build_glob_use_replacement(ctx: &FileContext, use_item: &Use, use_path: &str) -> Option<String> {
 	let compact = paths::compact_path_for_match(use_path);
 
-	if compact.contains("crate::{") && compact.contains("prelude::*") {
+	if use_item.visibility().is_none()
+		&& compact.contains("crate::{")
+		&& compact.contains("prelude::*")
+	{
 		let used_symbols = collect_used_symbols_from_syntax(ctx.source_file.syntax());
 		let symbols = exported_symbols_from_crate_prelude(ctx)?
 			.into_iter()
@@ -748,7 +776,7 @@ fn build_glob_use_replacement(ctx: &FileContext, use_item: &Use, use_path: &str)
 
 	let prefix = compact.strip_suffix("::*")?;
 
-	if prefix == "rayon::prelude" {
+	if use_item.visibility().is_none() && prefix == "rayon::prelude" {
 		let traits = rayon_traits_for_usage(ctx);
 
 		if traits.is_empty() {

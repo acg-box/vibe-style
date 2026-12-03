@@ -1,33 +1,24 @@
 use std::path::Path;
 
 use ra_ap_syntax::{
-	AstNode, SyntaxKind,
+	AstNode, AstToken, SyntaxKind,
 	ast::{
-		Attr, Fn, HasArgList, HasAttrs, HasModuleItem, HasName, Item, Literal, MacroCall,
-		MethodCallExpr, Module,
+		self, Fn, HasArgList, HasAttrs, HasModuleItem, HasName, Item, Literal, LiteralKind,
+		MacroCall, MethodCallExpr, Module,
 	},
 };
-use regex::Regex;
 
-use crate::style::shared::{self, Edit, FileContext, SNAKE_CASE_RE, Violation};
+use crate::style::{
+	shared::{
+		self, Edit, FUNCTION_LINE_LIMIT, FileContext, SNAKE_CASE_RE, StyleLanguage, Violation,
+	},
+	syntax,
+};
 
 const NUMERIC_SUFFIXES: [&str; 14] = [
 	"usize", "isize", "u128", "i128", "u64", "i64", "u32", "i32", "u16", "i16", "u8", "i8", "f64",
 	"f32",
 ];
-
-#[derive(Debug, Default)]
-struct ArgSplitState {
-	paren: i32,
-	brace: i32,
-	bracket: i32,
-	in_str: bool,
-	escape: bool,
-	in_char: bool,
-	char_escape: bool,
-	in_line_comment: bool,
-	block_comment_depth: i32,
-}
 
 pub(crate) fn check_logging_quality(ctx: &FileContext, violations: &mut Vec<Violation>) {
 	for macro_call in ctx.source_file.syntax().descendants().filter_map(MacroCall::cast) {
@@ -50,63 +41,50 @@ pub(crate) fn check_logging_quality(ctx: &FileContext, violations: &mut Vec<Viol
 		let Some(tt) = macro_call.token_tree() else {
 			continue;
 		};
-		let tt_text = tt.syntax().text().to_string();
+		// Nested token trees are single arguments at this level. Only a standalone
+		// string after an argument boundary is the event's format string.
+		let mut parts =
+			tt.syntax().children_with_tokens().filter(|part| !part.kind().is_trivia()).peekable();
+		let close_kind = tt.right_delimiter_token().map(|close| close.kind());
+		let mut at_start = true;
 
-		if tt_text.len() < 2 {
-			continue;
-		}
+		parts.next();
 
-		let args = tt_text[1..tt_text.len() - 1].to_owned();
-		let parts = split_top_level_args(&args);
+		while let Some(part) = parts.next() {
+			let kind = part.kind();
 
-		if parts.is_empty() {
-			continue;
-		}
+			if at_start
+				&& let Some(literal) = part.into_token().and_then(ast::String::cast)
+				&& parts.peek().is_some_and(|next| {
+					next.kind() == SyntaxKind::COMMA || Some(next.kind()) == close_kind
+				})
+				&& let Ok(value) = literal.value()
+			{
+				if format_has_placeholder(&value) {
+					let line = shared::line_from_offset(
+						&ctx.line_starts,
+						usize::from(macro_call.syntax().text_range().start()),
+					);
 
-		let message = parse_string_literal(parts.last().map(String::as_str).unwrap_or_default());
-		let head_parts = if message.is_some() {
-			parts[..parts.len().saturating_sub(1)].to_vec()
-		} else {
-			parts.clone()
-		};
-		let head_text = head_parts.join(", ");
-		let line = shared::line_from_offset(
-			&ctx.line_starts,
-			usize::from(macro_call.syntax().text_range().start()),
-		);
+					shared::push_violation(
+						violations,
+						ctx,
+						line,
+						"RUST-STYLE-LOG-002",
+						"Use structured fields for dynamic log values.",
+						false,
+					);
+				}
 
-		if let Some(message) = message
-			&& (message.contains('{') || message.contains('}'))
-		{
-			shared::push_violation(
-				violations,
-				ctx,
-				line,
-				"RUST-STYLE-LOG-002",
-				"Do not interpolate dynamic values in log message strings; use structured fields.",
-				false,
-			);
-		}
+				break;
+			}
 
-		if parts.len() > 1 && !has_structured_fields(&head_text) {
-			shared::push_violation(
-				violations,
-				ctx,
-				line,
-				"RUST-STYLE-LOG-002",
-				"Prefer structured logging fields for dynamic context values.",
-				false,
-			);
+			at_start = kind == SyntaxKind::COMMA;
 		}
 	}
 }
 
-pub(crate) fn check_expect_unwrap(
-	ctx: &FileContext,
-	violations: &mut Vec<Violation>,
-	_edits: &mut Vec<Edit>,
-	_emit_edits: bool,
-) {
+pub(crate) fn check_expect_unwrap(ctx: &FileContext, violations: &mut Vec<Violation>) {
 	if is_test_file(&ctx.path) {
 		return;
 	}
@@ -191,18 +169,10 @@ pub(crate) fn check_numeric_literals(
 			}
 		}
 
-		let Some(int_end) = decimal_integer_part_end(&literal_text) else {
-			continue;
-		};
-		let int_part = &literal_text[..int_end];
-		let digits_only = int_part.chars().all(|ch| ch.is_ascii_digit());
-
-		if !digits_only {
-			continue;
-		}
-		if int_part.len() < 4 || int_part.starts_with('0') {
-			continue;
-		}
+		let number = numeric_suffix_start(&literal_text).map_or(literal_text.as_str(), |start| {
+			literal_text[..start].strip_suffix('_').unwrap_or(&literal_text[..start])
+		});
+		let Some(int_part) = shared::ungrouped_decimal_digits(number) else { continue };
 
 		shared::push_violation(
 			violations,
@@ -216,8 +186,8 @@ pub(crate) fn check_numeric_literals(
 		if emit_edits {
 			edits.push(Edit {
 				start,
-				end: start + int_end,
-				replacement: add_numeric_grouping(int_part),
+				end: start + int_part.len(),
+				replacement: shared::add_numeric_grouping(int_part),
 				rule: "RUST-STYLE-NUM-002",
 			});
 		}
@@ -241,33 +211,41 @@ pub(crate) fn function_ranges(ctx: &FileContext) -> Vec<(usize, usize)> {
 }
 
 pub(crate) fn check_function_length(ctx: &FileContext, violations: &mut Vec<Violation>) {
-	for (start, end) in function_ranges(ctx) {
-		if end < start {
+	for function in ctx.source_file.syntax().descendants().filter_map(Fn::cast) {
+		let Some(body) = function.body().and_then(|body| body.stmt_list()) else { continue };
+		let (first, last) =
+			shared::text_range_to_lines(&ctx.line_starts, body.syntax().text_range());
+
+		if last - first < FUNCTION_LINE_LIMIT {
 			continue;
 		}
 
-		let length = end - start + 1;
+		let mut count = 0;
+		let mut previous = 0;
+		let open = body.l_curly_token();
+		let close = body.r_curly_token();
 
-		if length > 120 {
-			shared::push_violation(
-				violations,
-				ctx,
-				start + 1,
-				"RUST-STYLE-READ-002",
-				&format!("Function body has {length} lines; keep functions at or under 120 lines."),
-				false,
-			);
+		for token in body.syntax().descendants_with_tokens().filter_map(|part| part.into_token()) {
+			if token.kind().is_trivia()
+				|| Some(&token) == open.as_ref()
+				|| Some(&token) == close.as_ref()
+			{
+				continue;
+			}
+
+			let (start, end) = shared::text_range_to_lines(&ctx.line_starts, token.text_range());
+
+			count += (end + 1).saturating_sub(start.max(previous + 1));
+			previous = end;
 		}
+
+		shared::check_body_line_count(&ctx.path, first, count, StyleLanguage::Rust, violations);
 	}
 }
 
 pub(crate) fn check_test_rules(ctx: &FileContext, violations: &mut Vec<Violation>) {
 	for function in ctx.source_file.syntax().descendants().filter_map(Fn::cast) {
-		let is_test = function
-			.attrs()
-			.any(|attr| attr.as_simple_atom().map(|atom| atom.as_str() == "test").unwrap_or(false));
-
-		if !is_test {
+		if !is_test_function(&function) {
 			continue;
 		}
 
@@ -289,10 +267,7 @@ pub(crate) fn check_test_rules(ctx: &FileContext, violations: &mut Vec<Violation
 			);
 		}
 	}
-	for item in ctx.source_file.items() {
-		let Item::Module(module) = item else {
-			continue;
-		};
+	for module in ctx.source_file.syntax().descendants().filter_map(Module::cast) {
 		let Some(name) = module.name().map(|name| name.text().to_string()) else {
 			continue;
 		};
@@ -300,32 +275,31 @@ pub(crate) fn check_test_rules(ctx: &FileContext, violations: &mut Vec<Violation
 		if name != "_test" {
 			continue;
 		}
-		if !module
-			.attrs()
-			.any(|attr| attr.syntax().text().to_string().replace(' ', "").contains("cfg(test)"))
-		{
+		if !syntax::is_test_only(module.attrs()) {
 			continue;
 		}
 
-		let contains_behavior_tests = module.item_list().is_some_and(|list| {
-			list.items().any(|item| {
-				if let Item::Fn(function) = item {
-					function.attrs().any(|attr| {
-						attr.as_simple_atom().map(|atom| atom.as_str() == "test").unwrap_or(false)
-					})
-				} else {
-					false
-				}
-			})
-		});
+		if let Some(list) = module.item_list()
+			&& let Some(item) = list.items().find(|item| match item {
+				Item::Use(import) => import
+					.use_tree()
+					.and_then(|tree| syntax::parse_use_bindings(&tree.syntax().text().to_string()))
+					.is_some_and(|bindings| {
+						bindings.iter().any(|binding| binding.alias.as_deref() != Some("_"))
+					}),
+				_ => true,
+			}) {
+			let line = shared::line_from_offset(
+				&ctx.line_starts,
+				usize::from(item.syntax().text_range().start()),
+			);
 
-		if contains_behavior_tests {
 			shared::push_violation(
 				violations,
 				ctx,
-				1,
+				line,
 				"RUST-STYLE-TEST-002",
-				"`#[cfg(test)] mod _test` is reserved for keep-alive imports and must not contain behavior tests.",
+				"The test-only _test module is reserved for keep-alive imports.",
 				false,
 			);
 		}
@@ -356,236 +330,41 @@ fn handle_expect_call(
 	method_call: &MethodCallExpr,
 	line: usize,
 ) {
-	let Some(arg_list) = method_call.arg_list() else {
-		shared::push_violation(
-			violations,
-			ctx,
-			line,
-			"RUST-STYLE-RUNTIME-002",
-			"expect() must use a clear, user-actionable string literal message.",
-			false,
-		);
-
-		return;
+	let literal = method_call
+		.arg_list()
+		.and_then(|args| args.args().next())
+		.and_then(|arg| Literal::cast(arg.syntax().clone()))
+		.and_then(|lit| match lit.kind() {
+			LiteralKind::String(value) => Some(value),
+			_ => None,
+		});
+	let message = match literal.as_ref().and_then(|literal| literal.value().ok()) {
+		Some(value) if !value.trim().is_empty() => return,
+		Some(_) => "expect() message must not be empty.",
+		None => "expect() must use a nonempty string literal message.",
 	};
-	let mut args = arg_list.args();
-	let Some(first_arg) = args.next() else {
-		shared::push_violation(
-			violations,
-			ctx,
-			line,
-			"RUST-STYLE-RUNTIME-002",
-			"expect() message must not be empty.",
-			false,
-		);
 
-		return;
-	};
-	let literal_message = first_arg
-		.syntax()
-		.descendants()
-		.filter_map(Literal::cast)
-		.next()
-		.and_then(|lit| parse_string_literal(&lit.syntax().text().to_string()));
-	let Some(message) = literal_message else {
-		shared::push_violation(
-			violations,
-			ctx,
-			line,
-			"RUST-STYLE-RUNTIME-002",
-			"expect() must use a clear, user-actionable string literal message.",
-			false,
-		);
-
-		return;
-	};
-	let message = message.trim().to_owned();
-
-	if message.is_empty() {
-		shared::push_violation(
-			violations,
-			ctx,
-			line,
-			"RUST-STYLE-RUNTIME-002",
-			"expect() message must not be empty.",
-			false,
-		);
-	}
+	shared::push_violation(violations, ctx, line, "RUST-STYLE-RUNTIME-002", message, false);
 }
 
-fn split_top_level_args(args: &str) -> Vec<String> {
-	let chars = args.char_indices().collect::<Vec<_>>();
-	let mut parts = Vec::new();
-	let mut start = 0_usize;
-	let mut state = ArgSplitState::default();
-	let mut idx = 0_usize;
+fn format_has_placeholder(text: &str) -> bool {
+	let mut chars = text.chars();
 
-	while idx < chars.len() {
-		let (offset, ch) = chars[idx];
-		let next = if idx + 1 < chars.len() { Some(chars[idx + 1].1) } else { None };
-
-		if let Some(step) = consume_split_context(&mut state, ch, next) {
-			idx += step;
-
-			continue;
+	while let Some(ch) = chars.next() {
+		if ch == '{' && chars.next() != Some('{') {
+			return true;
 		}
-		if let Some(step) = enter_split_context(&mut state, ch, next) {
-			idx += step;
-
-			continue;
-		}
-
-		match ch {
-			'(' => state.paren += 1,
-			')' => state.paren = (state.paren - 1).max(0),
-			'{' => state.brace += 1,
-			'}' => state.brace = (state.brace - 1).max(0),
-			'[' => state.bracket += 1,
-			']' => state.bracket = (state.bracket - 1).max(0),
-			',' if state.paren == 0 && state.brace == 0 && state.bracket == 0 => {
-				let segment = args[start..offset].trim();
-
-				if !segment.is_empty() {
-					parts.push(segment.to_owned());
-				}
-
-				start = offset + 1;
-			},
-			_ => {},
-		}
-
-		idx += 1;
 	}
 
-	let tail = args[start..].trim();
-
-	if !tail.is_empty() {
-		parts.push(tail.to_owned());
-	}
-
-	parts
+	false
 }
 
-fn consume_split_context(state: &mut ArgSplitState, ch: char, next: Option<char>) -> Option<usize> {
-	if state.in_line_comment {
-		if ch == '\n' {
-			state.in_line_comment = false;
-		}
-
-		return Some(1);
-	}
-	if state.block_comment_depth > 0 {
-		if ch == '/' && next == Some('*') {
-			state.block_comment_depth += 1;
-
-			return Some(2);
-		}
-		if ch == '*' && next == Some('/') {
-			state.block_comment_depth -= 1;
-
-			return Some(2);
-		}
-
-		return Some(1);
-	}
-	if state.in_str {
-		if state.escape {
-			state.escape = false;
-		} else if ch == '\\' {
-			state.escape = true;
-		} else if ch == '"' {
-			state.in_str = false;
-		}
-
-		return Some(1);
-	}
-	if state.in_char {
-		if state.char_escape {
-			state.char_escape = false;
-		} else if ch == '\\' {
-			state.char_escape = true;
-		} else if ch == '\'' {
-			state.in_char = false;
-		}
-
-		return Some(1);
-	}
-
-	None
-}
-
-fn enter_split_context(state: &mut ArgSplitState, ch: char, next: Option<char>) -> Option<usize> {
-	if ch == '/' && next == Some('/') {
-		state.in_line_comment = true;
-
-		return Some(2);
-	}
-	if ch == '/' && next == Some('*') {
-		state.block_comment_depth += 1;
-
-		return Some(2);
-	}
-	if ch == '"' {
-		state.in_str = true;
-		state.escape = false;
-
-		return Some(1);
-	}
-	if ch == '\'' {
-		state.in_char = true;
-		state.char_escape = false;
-
-		return Some(1);
-	}
-
-	None
-}
-
-fn parse_string_literal(text: &str) -> Option<String> {
-	let stripped = text.trim();
-
-	if stripped.len() >= 2 && stripped.starts_with('"') && stripped.ends_with('"') {
-		return Some(stripped[1..stripped.len() - 1].to_owned());
-	}
-	if !stripped.starts_with('r') {
-		return None;
-	}
-
-	let bytes = stripped.as_bytes();
-	let mut quote_idx = 1_usize;
-
-	while quote_idx < bytes.len() && bytes[quote_idx] == b'#' {
-		quote_idx += 1;
-	}
-
-	if quote_idx >= bytes.len() || bytes[quote_idx] != b'"' {
-		return None;
-	}
-
-	let hash_count = quote_idx.saturating_sub(1);
-	let body_start = quote_idx + 1;
-	let suffix = format!("\"{}", "#".repeat(hash_count));
-
-	if !stripped.ends_with(&suffix) {
-		return None;
-	}
-
-	let body_end = stripped.len().saturating_sub(suffix.len());
-
-	if body_end < body_start {
-		return None;
-	}
-
-	Some(stripped[body_start..body_end].to_owned())
-}
-
-fn has_structured_fields(text: &str) -> bool {
-	Regex::new(r"\b[A-Za-z_][A-Za-z0-9_]*\s*=")
-		.expect("Compile structured logging key-value regex.")
-		.is_match(text)
-		|| Regex::new(r"[%?]\s*[A-Za-z_][A-Za-z0-9_:]*")
-			.expect("Compile structured logging formatter regex.")
-			.is_match(text)
+fn is_test_function(function: &Fn) -> bool {
+	function.attrs().any(|attr| {
+		attr.path()
+			.and_then(|path| path.segment()?.name_ref())
+			.is_some_and(|name| name.text() == "test")
+	})
 }
 
 fn macro_path_text(macro_call: &MacroCall) -> Option<String> {
@@ -601,41 +380,21 @@ fn is_test_file(path: &Path) -> bool {
 		|| text.rsplit('/').next() == Some("tests.rs")
 }
 
-fn has_attr_text(mut attrs: impl Iterator<Item = Attr>, needle: &str) -> bool {
-	let compact = needle.replace(' ', "");
-
-	attrs.any(|attr| attr.syntax().text().to_string().replace(' ', "").contains(&compact))
-}
-
 fn method_call_in_test_context(call: &MethodCallExpr) -> bool {
 	for node in call.syntax().ancestors() {
 		if let Some(module) = Module::cast(node.clone())
-			&& has_attr_text(module.attrs(), "cfg(test)")
+			&& syntax::is_test_only(module.attrs())
 		{
 			return true;
 		}
 		if let Some(function) = Fn::cast(node)
-			&& has_attr_text(function.attrs(), "test")
+			&& (syntax::is_test_only(function.attrs()) || is_test_function(&function))
 		{
 			return true;
 		}
 	}
 
 	false
-}
-
-fn add_numeric_grouping(number: &str) -> String {
-	let mut rev = String::new();
-
-	for (idx, ch) in number.chars().rev().enumerate() {
-		if idx > 0 && idx % 3 == 0 {
-			rev.push('_');
-		}
-
-		rev.push(ch);
-	}
-
-	rev.chars().rev().collect()
 }
 
 fn numeric_suffix_start(literal: &str) -> Option<usize> {
@@ -660,18 +419,4 @@ fn is_decimal_body(body: &str) -> bool {
 	}
 
 	body.bytes().all(|byte| byte.is_ascii_digit() || byte == b'_' || byte == b'.')
-}
-
-fn decimal_integer_part_end(literal: &str) -> Option<usize> {
-	let mut end = 0_usize;
-
-	for (idx, ch) in literal.char_indices() {
-		if ch.is_ascii_digit() || ch == '_' {
-			end = idx + ch.len_utf8();
-		} else {
-			break;
-		}
-	}
-
-	if end == 0 { None } else { Some(end) }
 }

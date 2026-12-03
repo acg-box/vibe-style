@@ -2,7 +2,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 
 use ra_ap_syntax::{
 	AstNode as _, SourceFile,
-	ast::{self, HasAttrs as _, Module, Use},
+	ast::{self, Attr, HasAttrs as _, Item, Module, Use},
 };
 
 use crate::style::{
@@ -20,7 +20,7 @@ pub(super) fn apply_import006_local_use_scope_rule(
 	edits: &mut Vec<Edit>,
 	emit_edits: bool,
 ) {
-	let mut pending_paths_by_scope = HashMap::<usize, HashSet<String>>::new();
+	let mut pending_paths_by_scope = HashMap::<usize, HashMap<String, String>>::new();
 
 	for use_item in ctx.source_file.syntax().descendants().filter_map(Use::cast) {
 		if import006_is_allowed_use_item(&use_item) {
@@ -58,7 +58,7 @@ pub(super) fn check_cfg_test_module_import_rules(
 	emit_edits: bool,
 ) {
 	for module in ctx.source_file.syntax().descendants().filter_map(Module::cast) {
-		if !module_has_cfg_test_attr(&module) {
+		if !syntax::is_test_only(module.attrs()) {
 			continue;
 		}
 
@@ -107,10 +107,17 @@ pub(super) fn check_cfg_test_module_import_rules(
 			false,
 		);
 
-		qualification::push_import004_ambiguous_symbol_violations(
+		qualification::check_conflicting_import_bindings(
 			&module_ctx,
-			&mut module_violations,
 			&analysis.imported_symbol_maps,
+			|line, symbol| {
+				if let Some(offset) = shared::offset_from_line(&module_ctx.line_starts, line) {
+					let source_line =
+						shared::line_from_offset(&ctx.line_starts, module_body_start + offset);
+
+					qualification::report_import_conflict(ctx, violations, source_line, symbol);
+				}
+			},
 		);
 
 		let import004_qualified_path_fixed_lines =
@@ -124,9 +131,8 @@ pub(super) fn check_cfg_test_module_import_rules(
 				&analysis.imported_symbol_maps.full_paths_by_symbol,
 				false,
 			);
-		let mut import_group_skip_lines = use_item_skip_lines;
+		let mut import_group_skip_lines = import004_fixed_lines;
 
-		import_group_skip_lines.extend(import004_fixed_lines);
 		import_group_skip_lines.extend(import004_qualified_path_fixed_lines);
 
 		let (planned_import_group_edits, fixable_import_group_lines) =
@@ -185,17 +191,14 @@ fn import006_is_allowed_use_item(use_item: &Use) -> bool {
 fn build_import006_fix_plan(
 	ctx: &FileContext,
 	use_item: &Use,
-	pending_paths_by_scope: &mut HashMap<usize, HashSet<String>>,
+	pending_paths_by_scope: &mut HashMap<usize, HashMap<String, String>>,
 ) -> Option<(Edit, Option<Edit>)> {
 	let raw_item = use_item.syntax().text().to_string();
 	let path = paths::extract_use_path_from_text(&raw_item)?;
 
-	if raw_item.contains(" as ")
-		|| path.contains('*')
-		|| path.contains(" as ")
+	if path.contains('*')
+		|| !paths::collect_non_keep_alive_alias_bindings(&path).is_empty()
 		|| import006_use_item_has_comments(ctx, use_item)
-		|| paths::syntax_has_cfg_attributes(use_item.syntax())
-		|| import006_has_cfg_ancestor(use_item)
 	{
 		return None;
 	}
@@ -203,13 +206,29 @@ fn build_import006_fix_plan(
 	let target_scope = import006_target_scope(ctx, use_item)?;
 	let normalized_path = paths::normalize_use_path_for_equivalence(&path);
 	let known_paths = pending_paths_by_scope.entry(target_scope.key).or_default();
-	let path_already_pending = known_paths.contains(&normalized_path);
-	let equivalent_exists = path_already_pending
-		|| import006_target_scope_has_equivalent_path(&target_scope.ctx, &normalized_path);
+	let conditions = local_import_conditions(use_item)?;
+	let existing = known_paths.get(&normalized_path).cloned().or_else(|| {
+		target_scope
+			.ctx
+			.top_items
+			.iter()
+			.find(|item| {
+				item.kind == TopKind::Use
+					&& item.use_path.as_deref().is_some_and(|p| {
+						paths::normalize_use_path_for_equivalence(p) == normalized_path
+					})
+			})
+			.map(|item| item.attrs.join("\n"))
+	});
+	let delete_edit = import006_delete_local_use_edit(ctx, use_item)?;
 
-	if !equivalent_exists {
+	if let Some(existing) = existing {
+		return (existing.is_empty() || existing == conditions).then_some((delete_edit, None));
+	}
+
+	{
 		let symbols = paths::imported_symbols_from_use_path(&path);
-		let pending_conflict = known_paths.iter().any(|pending| {
+		let pending_conflict = known_paths.keys().any(|pending| {
 			paths::imported_symbols_from_use_path(pending)
 				.iter()
 				.any(|symbol| symbols.contains(symbol))
@@ -220,27 +239,44 @@ fn build_import006_fix_plan(
 		}
 	}
 
-	let delete_edit = import006_delete_local_use_edit(ctx, use_item)?;
-
-	if equivalent_exists {
-		return Some((delete_edit, None));
-	}
-
-	let insert_edit = import006_insert_scope_use_edit(&target_scope.ctx, &path)
+	let mut insert_edit = import006_insert_scope_use_edit(&target_scope.ctx, &path)
 		.and_then(|edit| import006_translate_scope_edit(ctx, target_scope.offset, edit))?;
 
-	known_paths.insert(normalized_path);
+	if !conditions.is_empty() {
+		let at = insert_edit.replacement.find("use ")?;
+		let indent = insert_edit.replacement[..at].rsplit('\n').next()?;
+		let prefix = format!("{conditions}\n{indent}");
+
+		insert_edit.replacement.insert_str(at, &prefix);
+	}
+
+	known_paths.insert(normalized_path, conditions);
 
 	Some((delete_edit, Some(insert_edit)))
 }
 
-fn import006_has_cfg_ancestor(use_item: &Use) -> bool {
-	use_item
-		.syntax()
-		.ancestors()
-		.skip(1)
-		.take_while(|ancestor| !Module::can_cast(ancestor.kind()))
-		.any(|ancestor| paths::syntax_has_cfg_attributes(&ancestor))
+fn local_import_conditions(item: &Use) -> Option<String> {
+	let mut conditions = Vec::new();
+
+	for node in item.syntax().ancestors().take_while(|node| !Module::can_cast(node.kind())) {
+		for attr in node.children().filter_map(Attr::cast) {
+			match attr.meta()? {
+				ra_ap_syntax::ast::Meta::CfgMeta(_) if Item::can_cast(node.kind()) =>
+					conditions.push(attr.syntax().text().to_string()),
+				ast::Meta::CfgMeta(_) => return None,
+				ra_ap_syntax::ast::Meta::CfgAttrMeta(_) => return None,
+				_ if node == *item.syntax() => return None,
+				_ if attr.as_simple_atom().is_some_and(|name| name.as_str() == "test") =>
+					conditions.push("#[cfg(test)]".to_owned()),
+				_ => {},
+			}
+		}
+	}
+
+	conditions.sort();
+	conditions.dedup();
+
+	Some(conditions.join("\n"))
 }
 
 fn import006_use_item_has_comments(ctx: &FileContext, use_item: &Use) -> bool {
@@ -296,20 +332,12 @@ fn import006_target_scope(ctx: &FileContext, use_item: &Use) -> Option<Import006
 	Some(Import006TargetScope { ctx: ctx.with_text(ctx.text.clone()).ok()??, offset: 0, key: 0 })
 }
 
-fn import006_target_scope_has_equivalent_path(ctx: &FileContext, normalized_path: &str) -> bool {
-	ctx.top_items.iter().any(|item| {
-		item.kind == TopKind::Use
-			&& paths::extract_use_path(ctx, item).is_some_and(|path| {
-				paths::normalize_use_path_for_equivalence(&path) == normalized_path
-			})
-	})
-}
-
 fn import006_path_conflicts_in_target_scope(ctx: &FileContext, path: &str) -> bool {
 	let imported_symbols = paths::imported_symbols_from_use_path(path);
 
 	if imported_symbols.is_empty() {
-		return true;
+		return !syntax::parse_use_bindings(path)
+			.is_some_and(|bindings| bindings.iter().all(|b| b.alias.as_deref() == Some("_")));
 	}
 
 	let mut target_use_items = groups::collect_non_pub_use_runs(ctx)
@@ -376,12 +404,6 @@ fn import006_translate_scope_edit(ctx: &FileContext, offset: usize, edit: Edit) 
 	}
 
 	Some(Edit { start, end, replacement: edit.replacement, rule: edit.rule })
-}
-
-fn module_has_cfg_test_attr(module: &Module) -> bool {
-	module
-		.attrs()
-		.any(|attr| attr.syntax().text().to_string().replace(' ', "").contains("cfg(test)"))
 }
 
 fn item_list_body_text_range(item_list: &ast::ItemList) -> Option<(usize, usize)> {

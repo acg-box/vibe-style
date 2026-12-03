@@ -8,7 +8,7 @@ use std::{
 use crate::style::{engine, fixes, rules, shared};
 
 #[test]
-fn import003_preserves_aliases_used_by_external_children() {
+fn import014_preserves_aliases_used_by_external_children() {
 	let now = SystemTime::now().duration_since(UNIX_EPOCH).expect("Timestamp.").as_nanos();
 	let root = env::temp_dir().join(format!("vstyle-child-alias-{}-{now}", process::id()));
 	let src = root.join("src");
@@ -36,8 +36,8 @@ fn import003_preserves_aliases_used_by_external_children() {
 			shared::read_file_context(&parent).expect("Read context.").expect("Have context.");
 		let (violations, edits) = rules::collect_violations(&ctx, true);
 
-		assert!(!edits.iter().any(|edit| edit.rule == "RUST-STYLE-IMPORT-003"), "{child}");
-		assert!(violations.iter().any(|v| v.rule == "RUST-STYLE-IMPORT-003" && !v.fixable));
+		assert!(!edits.iter().any(|edit| edit.rule == "RUST-STYLE-IMPORT-014"), "{child}");
+		assert!(violations.iter().any(|v| v.rule == "RUST-STYLE-IMPORT-014" && !v.fixable));
 	}
 
 	fs::write(src.join("child.rs"), "pub fn run() -> Option<std::io::Error> { None }")
@@ -46,13 +46,13 @@ fn import003_preserves_aliases_used_by_external_children() {
 	let ctx = shared::read_file_context(&parent).expect("Read context.").expect("Have context.");
 	let (_, edits) = rules::collect_violations(&ctx, true);
 
-	assert!(edits.iter().any(|edit| edit.rule == "RUST-STYLE-IMPORT-003"));
+	assert!(edits.iter().any(|edit| edit.rule == "RUST-STYLE-IMPORT-014"));
 
 	fs::remove_dir_all(root).expect("Remove fixture.");
 }
 
 #[test]
-fn import003_fix_rewrites_trait_keep_alive_simple_use_to_as_underscore() {
+fn import015_fix_rewrites_trait_keep_alive_simple_use_to_as_underscore() {
 	let original = r#"
 use std::io::Read;
 
@@ -63,7 +63,7 @@ fn sample(mut data: &[u8]) -> usize {
 }
 "#;
 	let ctx = shared::read_file_context_from_text(
-		Path::new("import003_trait_keep_alive_simple.rs"),
+		Path::new("import015_trait_keep_alive_simple.rs"),
 		original.to_owned(),
 	)
 	.expect("context")
@@ -71,11 +71,11 @@ fn sample(mut data: &[u8]) -> usize {
 	let (violations, edits) = rules::collect_violations(&ctx, true);
 
 	assert!(violations.iter().any(|v| {
-		v.rule == "RUST-STYLE-IMPORT-003"
+		v.rule == "RUST-STYLE-IMPORT-015"
 			&& v.message.contains("Trait keep-alive import `Read` should use `as _`")
 			&& v.fixable
 	}));
-	assert!(edits.iter().any(|e| e.rule == "RUST-STYLE-IMPORT-003"));
+	assert!(edits.iter().any(|e| e.rule == "RUST-STYLE-IMPORT-015"));
 
 	let mut rewritten = original.to_owned();
 	let applied = fixes::apply_edits(&mut rewritten, edits).expect("apply edits");
@@ -85,7 +85,7 @@ fn sample(mut data: &[u8]) -> usize {
 }
 
 #[test]
-fn import003_fix_rewrites_trait_keep_alive_braced_use_to_as_underscore() {
+fn import015_fix_rewrites_trait_keep_alive_braced_use_to_as_underscore() {
 	let original = r#"
 use std::io::{Read, Write};
 
@@ -97,7 +97,7 @@ fn sample(mut data: &[u8], mut sink: Vec<u8>) -> usize {
 }
 "#;
 	let ctx = shared::read_file_context_from_text(
-		Path::new("import003_trait_keep_alive_braced.rs"),
+		Path::new("import015_trait_keep_alive_braced.rs"),
 		original.to_owned(),
 	)
 	.expect("context")
@@ -105,16 +105,16 @@ fn sample(mut data: &[u8], mut sink: Vec<u8>) -> usize {
 	let (violations, edits) = rules::collect_violations(&ctx, true);
 
 	assert!(violations.iter().any(|v| {
-		v.rule == "RUST-STYLE-IMPORT-003"
+		v.rule == "RUST-STYLE-IMPORT-015"
 			&& v.message.contains("Trait keep-alive import `Read` should use `as _`")
 			&& v.fixable
 	}));
 	assert!(violations.iter().any(|v| {
-		v.rule == "RUST-STYLE-IMPORT-003"
+		v.rule == "RUST-STYLE-IMPORT-015"
 			&& v.message.contains("Trait keep-alive import `Write` should use `as _`")
 			&& v.fixable
 	}));
-	assert!(edits.iter().any(|e| e.rule == "RUST-STYLE-IMPORT-003"));
+	assert!(edits.iter().any(|e| e.rule == "RUST-STYLE-IMPORT-015"));
 
 	let mut rewritten = original.to_owned();
 	let applied = fixes::apply_edits(&mut rewritten, edits).expect("apply edits");
@@ -124,7 +124,7 @@ fn sample(mut data: &[u8], mut sink: Vec<u8>) -> usize {
 }
 
 #[test]
-fn import003_does_not_require_as_underscore_when_trait_name_is_referenced() {
+fn import015_does_not_require_as_underscore_when_trait_name_is_referenced() {
 	let text = r#"
 use std::io::Read;
 
@@ -135,7 +135,7 @@ fn read_one<R: Read>(mut reader: R) -> usize {
 }
 "#;
 	let ctx = shared::read_file_context_from_text(
-		Path::new("import003_trait_name_referenced.rs"),
+		Path::new("import015_trait_name_referenced.rs"),
 		text.to_owned(),
 	)
 	.expect("context")
@@ -143,33 +143,33 @@ fn read_one<R: Read>(mut reader: R) -> usize {
 	let (violations, edits) = rules::collect_violations(&ctx, true);
 
 	assert!(!violations.iter().any(|v| {
-		v.rule == "RUST-STYLE-IMPORT-003"
+		v.rule == "RUST-STYLE-IMPORT-015"
 			&& v.message.contains("Trait keep-alive import `Read` should use `as _`")
 	}));
-	assert!(!edits.iter().any(|e| e.rule == "RUST-STYLE-IMPORT-003"));
+	assert!(!edits.iter().any(|e| e.rule == "RUST-STYLE-IMPORT-015"));
 }
 
 #[test]
-fn import003_does_not_rewrite_trait_imports_in_parent_module_with_child_decls() {
+fn import015_does_not_rewrite_trait_imports_in_parent_module_with_child_decls() {
 	let text = r#"
 mod child;
 
 use serde::Deserialize;
 "#;
 	let ctx = shared::read_file_context_from_text(
-		Path::new("import003_parent_module_child_decl.rs"),
+		Path::new("import015_parent_module_child_decl.rs"),
 		text.to_owned(),
 	)
 	.expect("context")
 	.expect("has ctx");
 	let (violations, edits) = rules::collect_violations(&ctx, true);
 
-	assert!(!violations.iter().any(|v| v.rule == "RUST-STYLE-IMPORT-003"));
-	assert!(!edits.iter().any(|e| e.rule == "RUST-STYLE-IMPORT-003"));
+	assert!(!violations.iter().any(|v| v.rule == "RUST-STYLE-IMPORT-015"));
+	assert!(!edits.iter().any(|e| e.rule == "RUST-STYLE-IMPORT-015"));
 }
 
 #[test]
-fn import003_preserves_explicit_keep_alive_with_external_child_modules() {
+fn import015_preserves_explicit_keep_alive_with_external_child_modules() {
 	for imports in [
 		"use std::io::Read as _;",
 		"use std::io::{Read as _, Write as _};",
@@ -178,7 +178,7 @@ fn import003_preserves_explicit_keep_alive_with_external_child_modules() {
 	] {
 		let original = format!("mod child;\n\n{imports}\n");
 		let ctx = shared::read_file_context_from_text(
-			Path::new("import003_explicit_keep_alive_parent.rs"),
+			Path::new("import015_explicit_keep_alive_parent.rs"),
 			original,
 		)
 		.expect("context")
@@ -186,18 +186,18 @@ fn import003_preserves_explicit_keep_alive_with_external_child_modules() {
 		let (violations, edits) = rules::collect_violations(&ctx, true);
 
 		assert!(
-			!violations.iter().any(|v| v.rule == "RUST-STYLE-IMPORT-003"),
+			!violations.iter().any(|v| v.rule == "RUST-STYLE-IMPORT-015"),
 			"must retain explicit keep-alive and named child imports: {imports}"
 		);
-		assert!(!edits.iter().any(|e| e.rule == "RUST-STYLE-IMPORT-003"));
+		assert!(!edits.iter().any(|e| e.rule == "RUST-STYLE-IMPORT-015"));
 	}
 }
 
 #[test]
-fn import003_restores_directly_referenced_trait_name_with_external_child_modules() {
+fn import015_restores_directly_referenced_trait_name_with_external_child_modules() {
 	let original = "mod child;\n\nuse std::io::Read as _;\n\nfn sample<T: Read>() {}\n";
 	let ctx = shared::read_file_context_from_text(
-		Path::new("import003_referenced_trait_parent.rs"),
+		Path::new("import015_referenced_trait_parent.rs"),
 		original.to_owned(),
 	)
 	.expect("context")
@@ -205,7 +205,7 @@ fn import003_restores_directly_referenced_trait_name_with_external_child_modules
 	let (violations, edits) = rules::collect_violations(&ctx, true);
 
 	assert!(violations.iter().any(|v| {
-		v.rule == "RUST-STYLE-IMPORT-003" && v.message.contains("referenced directly")
+		v.rule == "RUST-STYLE-IMPORT-015" && v.message.contains("referenced directly")
 	}));
 
 	let mut rewritten = original.to_owned();
@@ -217,7 +217,7 @@ fn import003_restores_directly_referenced_trait_name_with_external_child_modules
 }
 
 #[test]
-fn import003_fix_dedupes_plain_and_keep_alive_trait_imports_when_referenced() {
+fn import015_fix_dedupes_plain_and_keep_alive_trait_imports_when_referenced() {
 	let original = r#"
 use serde::{Deserialize, Deserialize as _, Serialize, Serialize as _};
 
@@ -227,7 +227,7 @@ struct Payload {
 }
 "#;
 	let ctx = shared::read_file_context_from_text(
-		Path::new("import003_trait_dedupe_when_referenced.rs"),
+		Path::new("import015_trait_dedupe_when_referenced.rs"),
 		original.to_owned(),
 	)
 	.expect("context")
@@ -243,14 +243,14 @@ struct Payload {
 }
 
 #[test]
-fn import003_fix_dedupes_plain_and_keep_alive_trait_imports_when_unreferenced() {
+fn import015_fix_dedupes_plain_and_keep_alive_trait_imports_when_unreferenced() {
 	let original = r#"
 use std::io::{Read, Read as _};
 
 fn noop() {}
 "#;
 	let ctx = shared::read_file_context_from_text(
-		Path::new("import003_trait_dedupe_when_unreferenced.rs"),
+		Path::new("import015_trait_dedupe_when_unreferenced.rs"),
 		original.to_owned(),
 	)
 	.expect("context")
@@ -264,7 +264,7 @@ fn noop() {}
 }
 
 #[test]
-fn import003_fix_normalizes_unreferenced_trait_alias_and_avoids_ambiguous_symbol() {
+fn import014_fix_normalizes_unreferenced_trait_alias_and_avoids_ambiguous_symbol() {
 	let original = r#"
 use color_eyre::eyre::{Context as EyreContext, Result, eyre};
 use std::task::Context;
@@ -276,7 +276,7 @@ fn run() -> Result<()> {
 }
 "#;
 	let ctx = shared::read_file_context_from_text(
-		Path::new("import003_trait_alias_context_ambiguous.rs"),
+		Path::new("import014_trait_alias_context_ambiguous.rs"),
 		original.to_owned(),
 	)
 	.expect("context")
@@ -285,17 +285,16 @@ fn run() -> Result<()> {
 
 	assert!(violations.iter().any(|v| {
 		v.rule == "RUST-STYLE-IMPORT-004"
-			&& v.message
-				== "Do not import free functions or macros into scope; prefer qualified module paths."
+			&& v.message.starts_with("Use a qualified path for the imported function or macro")
 			&& v.fixable
 	}));
 	assert!(!violations.iter().any(|v| {
-		v.rule == "RUST-STYLE-IMPORT-003"
+		v.rule == "RUST-STYLE-IMPORT-014"
 			&& v.message == "Import aliases are not allowed except `as _` keep-alive imports."
 			&& !v.fixable
 	}));
 	assert!(
-		edits.iter().any(|e| matches!(e.rule, "RUST-STYLE-IMPORT-003" | "RUST-STYLE-IMPORT-004"))
+		edits.iter().any(|e| matches!(e.rule, "RUST-STYLE-IMPORT-014" | "RUST-STYLE-IMPORT-004"))
 	);
 
 	let mut rewritten = original.to_owned();
@@ -308,7 +307,7 @@ fn run() -> Result<()> {
 	assert!(rewritten.contains("let _ = eyre::eyre!(\"boom\").wrap_err(\"failed\");"));
 
 	let rewritten_ctx = shared::read_file_context_from_text(
-		Path::new("import003_trait_alias_context_ambiguous.rs"),
+		Path::new("import014_trait_alias_context_ambiguous.rs"),
 		rewritten,
 	)
 	.expect("context")
@@ -316,7 +315,7 @@ fn run() -> Result<()> {
 	let (rewritten_violations, _rewritten_edits) = rules::collect_violations(&rewritten_ctx, true);
 
 	assert!(!rewritten_violations.iter().any(|v| {
-		v.rule == "RUST-STYLE-IMPORT-004"
+		v.rule == "RUST-STYLE-IMPORT-009"
 			&& v.message
 				== "Ambiguous imported symbol `Context` is not allowed; use fully qualified paths."
 	}));
@@ -327,7 +326,7 @@ fn run() -> Result<()> {
 		_had_import_shortening_edits,
 		_had_let_mut_reorder_edits,
 	) = engine::apply_fix_passes(
-		Path::new("import003_trait_alias_context_ambiguous.rs"),
+		Path::new("import014_trait_alias_context_ambiguous.rs"),
 		&rewritten_ctx.text,
 		true,
 	)
@@ -341,7 +340,7 @@ fn run() -> Result<()> {
 }
 
 #[test]
-fn import003_alias_is_non_fixable_when_alias_identifier_is_referenced() {
+fn import014_rewrites_an_alias_referenced_in_a_trait_bound() {
 	let text = r#"
 use color_eyre::eyre::Context as EyreContext;
 
@@ -350,7 +349,7 @@ fn needs_context<T: EyreContext>(value: T) -> T {
 }
 "#;
 	let ctx = shared::read_file_context_from_text(
-		Path::new("import003_trait_alias_referenced.rs"),
+		Path::new("import014_trait_alias_referenced.rs"),
 		text.to_owned(),
 	)
 	.expect("context")
@@ -358,22 +357,24 @@ fn needs_context<T: EyreContext>(value: T) -> T {
 	let (violations, edits) = rules::collect_violations(&ctx, true);
 
 	assert!(violations.iter().any(|v| {
-		v.rule == "RUST-STYLE-IMPORT-003"
+		v.rule == "RUST-STYLE-IMPORT-014"
 			&& v.message
 				== "Import alias `EyreContext` is not allowed; use a fully qualified path at use sites."
 			&& v.fixable
 	}));
-	assert!(edits.iter().any(|e| e.rule == "RUST-STYLE-IMPORT-003"));
+	assert!(edits.iter().any(|e| e.rule == "RUST-STYLE-IMPORT-014"));
 
 	let mut rewritten = text.to_owned();
-	let _applied = fixes::apply_edits(&mut rewritten, edits).expect("apply edits");
+	let alias_edits =
+		edits.into_iter().filter(|edit| edit.rule == "RUST-STYLE-IMPORT-014").collect();
+	let _applied = fixes::apply_edits(&mut rewritten, alias_edits).expect("apply alias edits");
 
 	assert!(!rewritten.contains("as EyreContext"));
 	assert!(rewritten.contains("fn needs_context<T: color_eyre::eyre::Context>(value: T) -> T {"));
 }
 
 #[test]
-fn import003_fix_rewrites_non_trait_alias_to_qualified_paths() {
+fn import014_fix_rewrites_non_trait_alias_to_qualified_paths() {
 	let original = r#"
 use crate::error::{Error, Result};
 use pubfi_ai::{AgentEmbed, Error as AiError};
@@ -383,7 +384,7 @@ fn should_retry_embed(error: &AiError) -> bool {
 }
 "#;
 	let ctx = shared::read_file_context_from_text(
-		Path::new("import003_non_trait_alias_qualified_paths.rs"),
+		Path::new("import014_non_trait_alias_qualified_paths.rs"),
 		original.to_owned(),
 	)
 	.expect("context")
@@ -391,9 +392,9 @@ fn should_retry_embed(error: &AiError) -> bool {
 	let (violations, edits) = rules::collect_violations(&ctx, true);
 
 	assert!(violations.iter().any(|v| {
-		v.rule == "RUST-STYLE-IMPORT-003" && v.message.contains("`AiError`") && v.fixable
+		v.rule == "RUST-STYLE-IMPORT-014" && v.message.contains("`AiError`") && v.fixable
 	}));
-	assert!(edits.iter().any(|e| e.rule == "RUST-STYLE-IMPORT-003"));
+	assert!(edits.iter().any(|e| e.rule == "RUST-STYLE-IMPORT-014"));
 
 	let mut rewritten = original.to_owned();
 	let _applied = fixes::apply_edits(&mut rewritten, edits).expect("apply edits");
@@ -405,7 +406,7 @@ fn should_retry_embed(error: &AiError) -> bool {
 }
 
 #[test]
-fn import003_fix_rewrites_nested_braced_aliases_to_qualified_paths() {
+fn import014_fix_rewrites_nested_braced_aliases_to_qualified_paths() {
 	let original = r#"
 use crate::{
 	grpc::{
@@ -424,7 +425,7 @@ fn map_types(
 }
 "#;
 	let ctx = shared::read_file_context_from_text(
-		Path::new("import003_nested_braced_aliases.rs"),
+		Path::new("import014_nested_braced_aliases.rs"),
 		original.to_owned(),
 	)
 	.expect("context")
@@ -433,7 +434,7 @@ fn map_types(
 
 	assert!(
 		violations.iter().any(|v| {
-			v.rule == "RUST-STYLE-IMPORT-003"
+			v.rule == "RUST-STYLE-IMPORT-014"
 				&& v.message.contains("`ProtoReferralCode`")
 				&& v.fixable
 		}),
@@ -441,13 +442,13 @@ fn map_types(
 	);
 	assert!(
 		violations.iter().any(|v| {
-			v.rule == "RUST-STYLE-IMPORT-003"
+			v.rule == "RUST-STYLE-IMPORT-014"
 				&& v.message.contains("`GrpcGatewayService`")
 				&& v.fixable
 		}),
 		"{violations:#?}"
 	);
-	assert!(edits.iter().any(|e| e.rule == "RUST-STYLE-IMPORT-003"));
+	assert!(edits.iter().any(|e| e.rule == "RUST-STYLE-IMPORT-014"));
 
 	let mut rewritten = original.to_owned();
 	let _applied = fixes::apply_edits(&mut rewritten, edits).expect("apply edits");
@@ -567,19 +568,19 @@ fn main() {
 }
 
 #[test]
-fn import003_preserves_aliases_used_by_bare_patterns() {
+fn import014_preserves_aliases_used_by_bare_patterns() {
 	let original = "use libc::ESRCH as S;\nfn sample(code: Option<i32>) -> bool { match code { Some(S) => true, _ => false } }\n";
 	let ctx = shared::read_file_context_from_text(Path::new("constant_alias.rs"), original.into())
 		.expect("Read context.")
 		.expect("Have context.");
 	let (violations, edits) = rules::collect_violations(&ctx, true);
 
-	assert!(violations.iter().any(|v| v.rule == "RUST-STYLE-IMPORT-003" && !v.fixable));
-	assert!(!edits.iter().any(|edit| edit.rule == "RUST-STYLE-IMPORT-003"));
+	assert!(violations.iter().any(|v| v.rule == "RUST-STYLE-IMPORT-014" && !v.fixable));
+	assert!(!edits.iter().any(|edit| edit.rule == "RUST-STYLE-IMPORT-014"));
 }
 
 #[test]
-fn import003_preserves_function_local_alias_shadowing() {
+fn import014_preserves_function_local_alias_shadowing() {
 	let original = r#"use std::io::ErrorKind as Phase;
 pub fn outer() -> Phase { Phase::NotFound }
 pub fn inner() -> Option<u8> {
@@ -600,7 +601,7 @@ pub fn inner() -> Option<u8> {
 }
 
 #[test]
-fn import003_qualifies_tuple_constructor_patterns() {
+fn import014_qualifies_tuple_constructor_patterns() {
 	let original = r#"use std::result::Result as Receipt;
 fn sample(value: Receipt<u8, u8>) -> u8 {
     if let Receipt::Ok(inner) = value { return inner; }
@@ -618,7 +619,7 @@ fn sample(value: Receipt<u8, u8>) -> u8 {
 }
 
 #[test]
-fn import003_rewrites_macro_alias_paths_without_touching_literals() {
+fn import014_rewrites_macro_alias_paths_without_touching_literals() {
 	let original = r#"use crate::state::Status as S;
 fn sample(value: crate::state::Status) {
     assert!(matches!(value, S::Ready), "S::Ready must remain literal");

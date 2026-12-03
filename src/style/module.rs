@@ -36,13 +36,13 @@ struct ScopeTopItem {
 	is_pub: bool,
 	visibility: String,
 	is_async: bool,
-	attrs: Vec<String>,
+	is_test_only: bool,
 }
 
 #[derive(Default)]
 struct ModuleReorderLines {
 	mod001: Vec<usize>,
-	mod002: Vec<usize>,
+	mod008: Vec<usize>,
 	mod003: Vec<usize>,
 }
 
@@ -55,7 +55,7 @@ pub(crate) fn check_module_order(
 	check_module_doc_comments(ctx, violations);
 
 	let items_for_order = collect_non_cfg_test_top_items(ctx);
-	let (planned_reorder_edits, mod001_fixable_lines, mod002_fixable_lines, mod003_fixable_lines) =
+	let (planned_reorder_edits, mod001_fixable_lines, mod008_fixable_lines, mod003_fixable_lines) =
 		build_module_reorder_plans(ctx);
 
 	if emit_edits {
@@ -63,13 +63,23 @@ pub(crate) fn check_module_order(
 	}
 
 	push_mod001_order_violations(ctx, violations, &items_for_order, &mod001_fixable_lines);
-	push_mod002_visibility_violations(ctx, violations, &items_for_order, &mod002_fixable_lines);
+	push_mod008_visibility_violations(ctx, violations, &items_for_order, &mod008_fixable_lines);
 	push_mod003_async_violations(ctx, violations, &items_for_order, &mod003_fixable_lines);
-	push_cfg_test_module_placement_violations(ctx, violations);
-	check_top_level_const_group_spacing(ctx, violations, edits, emit_edits);
-	check_top_level_mod_group_spacing(ctx, violations, edits, emit_edits);
-	check_top_level_visibility_batch_spacing(ctx, violations, edits, emit_edits);
-	check_top_level_excess_blank_lines(ctx, violations, edits, emit_edits);
+	check_test_module_placement(ctx, violations, edits, emit_edits);
+
+	for pair in ctx.top_items.windows(2) {
+		let (prev, next) = (&pair[0], &pair[1]);
+
+		check_item_gap(
+			ctx,
+			(prev.kind, &prev.visibility, prev.end_line),
+			(next.kind, &next.visibility, next.start_line),
+			violations,
+			edits,
+			emit_edits,
+		);
+	}
+
 	check_nested_module_item_order(ctx, violations, edits, emit_edits);
 }
 
@@ -101,10 +111,7 @@ fn module_doc_attr_line(ctx: &FileContext, item: &Item) -> Option<usize> {
 }
 
 fn collect_non_cfg_test_top_items(ctx: &FileContext) -> Vec<&TopItem> {
-	ctx.top_items
-		.iter()
-		.filter(|item| !(item.kind == TopKind::Mod && is_cfg_test_attrs(&item.attrs)))
-		.collect::<Vec<_>>()
+	ctx.top_items.iter().filter(|item| !item.is_test_only).collect::<Vec<_>>()
 }
 
 fn push_mod001_order_violations(
@@ -137,11 +144,11 @@ fn push_mod001_order_violations(
 	}
 }
 
-fn push_mod002_visibility_violations(
+fn push_mod008_visibility_violations(
 	ctx: &FileContext,
 	violations: &mut Vec<Violation>,
 	items_for_order: &[&TopItem],
-	mod002_fixable_lines: &HashSet<usize>,
+	mod008_fixable_lines: &HashSet<usize>,
 ) {
 	let mut non_pub_seen: HashMap<TopKind, bool> = HashMap::new();
 	let mut seen_visibility_batches: HashMap<TopKind, HashSet<String>> = HashMap::new();
@@ -149,10 +156,10 @@ fn push_mod002_visibility_violations(
 
 	for item in items_for_order {
 		let seen_non_pub = non_pub_seen.get(&item.kind).copied().unwrap_or(false);
-		let mut has_mod002_violation = false;
+		let mut has_mod008_violation = false;
 
 		if item.is_pub && seen_non_pub {
-			has_mod002_violation = true;
+			has_mod008_violation = true;
 		}
 		if !item.is_pub {
 			non_pub_seen.insert(item.kind, true);
@@ -164,20 +171,20 @@ fn push_mod002_visibility_violations(
 			let seen_for_kind = seen_visibility_batches.entry(item.kind).or_default();
 
 			if seen_for_kind.contains(&item.visibility) {
-				has_mod002_violation = true;
+				has_mod008_violation = true;
 			}
 
 			seen_for_kind.insert(item.visibility.clone());
 			active_visibility_batch.insert(item.kind, item.visibility.clone());
 		}
-		if has_mod002_violation {
+		if has_mod008_violation {
 			shared::push_violation(
 				violations,
 				ctx,
 				item.line,
-				"RUST-STYLE-MOD-002",
+				"RUST-STYLE-MOD-008",
 				"Place pub items before non-pub items within the same group.",
-				mod002_fixable_lines.contains(&item.line),
+				mod008_fixable_lines.contains(&item.line),
 			);
 		}
 	}
@@ -216,31 +223,37 @@ fn push_mod003_async_violations(
 	}
 }
 
-fn push_cfg_test_module_placement_violations(ctx: &FileContext, violations: &mut Vec<Violation>) {
-	let mut last_non_test_idx: Option<usize> = None;
+fn check_test_module_placement(
+	ctx: &FileContext,
+	violations: &mut Vec<Violation>,
+	edits: &mut Vec<Edit>,
+	emit_edits: bool,
+) {
+	let Some(last) = ctx.top_items.iter().rposition(|item| !item.is_test_only) else { return };
+	let Some(first) = ctx.top_items[..last].iter().position(|item| item.is_test_only) else {
+		return;
+	};
+	let items = &ctx.top_items[first..=last];
+	let (mut production, tests): (Vec<_>, Vec<_>) =
+		items.iter().partition(|item| !item.is_test_only);
 
-	for (idx, item) in ctx.top_items.iter().enumerate() {
-		if !(item.kind == TopKind::Mod && is_cfg_test_attrs(&item.attrs)) {
-			last_non_test_idx = Some(idx);
-		}
+	production.extend(&tests);
+
+	let edit = shared::reorder_items(ctx, items, &production, "RUST-STYLE-MOD-001");
+
+	for item in tests {
+		shared::push_violation(
+			violations,
+			ctx,
+			item.line,
+			"RUST-STYLE-MOD-001",
+			"Place test-only modules after all non-test items.",
+			edit.is_some(),
+		);
 	}
 
-	if let Some(last_non_test_idx) = last_non_test_idx {
-		for (idx, item) in ctx.top_items.iter().enumerate() {
-			if !(item.kind == TopKind::Mod && is_cfg_test_attrs(&item.attrs)) {
-				continue;
-			}
-			if idx < last_non_test_idx {
-				shared::push_violation(
-					violations,
-					ctx,
-					item.line,
-					"RUST-STYLE-MOD-001",
-					"Place #[cfg(test)] modules after all non-test items.",
-					false,
-				);
-			}
-		}
+	if emit_edits && let Some(edit) = edit {
+		edits.push(edit);
 	}
 }
 
@@ -257,14 +270,6 @@ fn order_bucket(kind: TopKind) -> Option<usize> {
 		TopKind::Fn => Some(10),
 		TopKind::Other => None,
 	}
-}
-
-fn is_cfg_test_attrs(attrs: &[String]) -> bool {
-	attrs.iter().any(|attr| attr.replace(' ', "").contains("#[cfg(test)]"))
-}
-
-fn is_cfg_test_mod_item(item: &TopItem) -> bool {
-	item.kind == TopKind::Mod && is_cfg_test_attrs(&item.attrs)
 }
 
 fn separator_blank_only(ctx: &FileContext, prev: &TopItem, next: &TopItem) -> bool {
@@ -298,269 +303,79 @@ fn is_const_like_kind(kind: TopKind) -> bool {
 	matches!(kind, TopKind::Const | TopKind::Static)
 }
 
-fn same_visibility_batch(prev_visibility: &str, next_visibility: &str) -> bool {
-	prev_visibility == next_visibility
-}
-
-fn is_compact_const_group_pair(
-	prev_kind: TopKind,
-	prev_visibility: &str,
-	next_kind: TopKind,
-	next_visibility: &str,
-) -> bool {
-	prev_kind == next_kind
-		&& same_visibility_batch(prev_visibility, next_visibility)
-		&& is_const_like_kind(prev_kind)
-}
-
-fn is_compact_mod_group_pair(
-	prev_kind: TopKind,
-	prev_visibility: &str,
-	next_kind: TopKind,
-	next_visibility: &str,
-) -> bool {
-	prev_kind == TopKind::Mod
-		&& next_kind == TopKind::Mod
-		&& same_visibility_batch(prev_visibility, next_visibility)
-}
-
 fn is_compact_top_level_group_pair(
 	prev_kind: TopKind,
 	prev_visibility: &str,
 	next_kind: TopKind,
 	next_visibility: &str,
 ) -> bool {
-	is_compact_const_group_pair(prev_kind, prev_visibility, next_kind, next_visibility)
-		|| is_compact_mod_group_pair(prev_kind, prev_visibility, next_kind, next_visibility)
+	prev_kind == next_kind
+		&& prev_visibility == next_visibility
+		&& (prev_kind == TopKind::Mod || is_const_like_kind(prev_kind))
 }
 
-fn check_top_level_const_group_spacing(
+fn check_item_gap(
 	ctx: &FileContext,
+	prev: (TopKind, &str, usize),
+	next: (TopKind, &str, usize),
 	violations: &mut Vec<Violation>,
 	edits: &mut Vec<Edit>,
 	emit_edits: bool,
 ) {
-	for pair in ctx.top_items.windows(2) {
-		let prev = &pair[0];
-		let next = &pair[1];
+	let (prev_kind, prev_visibility, end_line) = prev;
+	let (next_kind, next_visibility, start_line) = next;
 
-		if !is_compact_const_group_pair(prev.kind, &prev.visibility, next.kind, &next.visibility) {
-			continue;
-		}
-		if prev.end_line >= next.start_line.saturating_sub(1) {
-			continue;
-		}
-
-		let between_start = prev.end_line;
-		let between_end = next.start_line.saturating_sub(1);
-		let between = &ctx.lines[between_start..between_end];
-		let blank_count = between.iter().filter(|line| line.trim().is_empty()).count();
-
-		if blank_count == 0 {
-			continue;
-		}
-
-		let can_autofix = between.iter().all(|line| line.trim().is_empty());
-
-		shared::push_violation(
-			violations,
-			ctx,
-			next.line,
-			"RUST-STYLE-SPACE-003",
-			"Do not insert blank lines within constant declaration groups.",
-			can_autofix,
-		);
-
-		if emit_edits && can_autofix {
-			let Some(start) = shared::offset_from_line(&ctx.line_starts, prev.end_line + 1) else {
-				continue;
-			};
-			let Some(end) = shared::offset_from_line(&ctx.line_starts, next.start_line) else {
-				continue;
-			};
-
-			edits.push(Edit {
-				start,
-				end,
-				replacement: String::new(),
-				rule: "RUST-STYLE-SPACE-003",
-			});
-		}
+	if end_line >= start_line {
+		return;
 	}
-}
 
-fn check_top_level_mod_group_spacing(
-	ctx: &FileContext,
-	violations: &mut Vec<Violation>,
-	edits: &mut Vec<Edit>,
-	emit_edits: bool,
-) {
-	for pair in ctx.top_items.windows(2) {
-		let prev = &pair[0];
-		let next = &pair[1];
-
-		if !is_compact_mod_group_pair(prev.kind, &prev.visibility, next.kind, &next.visibility) {
-			continue;
-		}
-		if prev.end_line >= next.start_line.saturating_sub(1) {
-			continue;
+	let between = &ctx.lines[end_line..start_line - 1];
+	let blanks = between.iter().filter(|line| line.trim().is_empty()).count();
+	let fixable = blanks == between.len();
+	let (rule, message, replacement) = if is_compact_top_level_group_pair(
+		prev_kind,
+		prev_visibility,
+		next_kind,
+		next_visibility,
+	) {
+		if blanks == 0 {
+			return;
 		}
 
-		let between_start = prev.end_line;
-		let between_end = next.start_line.saturating_sub(1);
-		let between = &ctx.lines[between_start..between_end];
-		let blank_count = between.iter().filter(|line| line.trim().is_empty()).count();
+		let message = if prev_kind == TopKind::Mod {
+			"Do not insert blank lines within module declaration groups."
+		} else {
+			"Do not insert blank lines within constant declaration groups."
+		};
 
-		if blank_count == 0 {
-			continue;
+		("RUST-STYLE-SPACE-003", message, "")
+	} else if prev_kind == next_kind && prev_visibility != next_visibility {
+		if blanks == 1 {
+			return;
 		}
 
-		let can_autofix = between.iter().all(|line| line.trim().is_empty());
-
-		shared::push_violation(
-			violations,
-			ctx,
-			next.line,
-			"RUST-STYLE-SPACE-003",
-			"Do not insert blank lines within module declaration groups.",
-			can_autofix,
-		);
-
-		if emit_edits && can_autofix {
-			let Some(start) = shared::offset_from_line(&ctx.line_starts, prev.end_line + 1) else {
-				continue;
-			};
-			let Some(end) = shared::offset_from_line(&ctx.line_starts, next.start_line) else {
-				continue;
-			};
-
-			edits.push(Edit {
-				start,
-				end,
-				replacement: String::new(),
-				rule: "RUST-STYLE-SPACE-003",
-			});
-		}
-	}
-}
-
-fn check_top_level_visibility_batch_spacing(
-	ctx: &FileContext,
-	violations: &mut Vec<Violation>,
-	edits: &mut Vec<Edit>,
-	emit_edits: bool,
-) {
-	for pair in ctx.top_items.windows(2) {
-		let prev = &pair[0];
-		let next = &pair[1];
-
-		if prev.kind != next.kind || same_visibility_batch(&prev.visibility, &next.visibility) {
-			continue;
-		}
-
-		let between_start = prev.end_line;
-		let between_end = next.start_line.saturating_sub(1);
-		let (blank_count, has_non_blank) =
-			if between_start < between_end && between_end <= ctx.lines.len() {
-				let between = &ctx.lines[between_start..between_end];
-
-				(
-					between.iter().filter(|line| line.trim().is_empty()).count(),
-					between.iter().any(|line| !line.trim().is_empty()),
-				)
-			} else {
-				(0, false)
-			};
-
-		if blank_count == 1 && !has_non_blank {
-			continue;
-		}
-
-		let can_autofix = !has_non_blank;
-
-		shared::push_violation(
-			violations,
-			ctx,
-			next.line,
-			"RUST-STYLE-MOD-002",
+		(
+			"RUST-STYLE-SPACE-005",
 			"Insert exactly one blank line between visibility batches within the same item kind.",
-			can_autofix,
-		);
-
-		if emit_edits && can_autofix {
-			let Some(start) = shared::offset_from_line(&ctx.line_starts, prev.end_line + 1) else {
-				continue;
-			};
-			let Some(end) = shared::offset_from_line(&ctx.line_starts, next.start_line) else {
-				continue;
-			};
-
-			edits.push(Edit {
-				start,
-				end,
-				replacement: "\n".to_owned(),
-				rule: "RUST-STYLE-MOD-002",
-			});
-		}
-	}
-}
-
-fn check_top_level_excess_blank_lines(
-	ctx: &FileContext,
-	violations: &mut Vec<Violation>,
-	edits: &mut Vec<Edit>,
-	emit_edits: bool,
-) {
-	for pair in ctx.top_items.windows(2) {
-		let prev = &pair[0];
-		let next = &pair[1];
-
-		if prev.end_line >= next.start_line.saturating_sub(1) {
-			continue;
-		}
-		if is_compact_top_level_group_pair(prev.kind, &prev.visibility, next.kind, &next.visibility)
-		{
-			continue;
+			"\n",
+		)
+	} else {
+		if !fixable || blanks <= 1 {
+			return;
 		}
 
-		let between_start = prev.end_line;
-		let between_end = next.start_line.saturating_sub(1);
-		let between = &ctx.lines[between_start..between_end];
+		("RUST-STYLE-SPACE-003", "Do not insert extra blank lines between top-level items.", "\n")
+	};
 
-		if !between.iter().all(|line| line.trim().is_empty()) {
-			continue;
-		}
+	shared::push_violation(violations, ctx, start_line, rule, message, fixable);
 
-		let blank_count = between.iter().filter(|line| line.trim().is_empty()).count();
-
-		if blank_count <= 1 {
-			continue;
-		}
-
-		shared::push_violation(
-			violations,
-			ctx,
-			next.line,
-			"RUST-STYLE-SPACE-003",
-			"Do not insert extra blank lines between top-level items.",
-			true,
-		);
-
-		if emit_edits {
-			let Some(start) = shared::offset_from_line(&ctx.line_starts, prev.end_line + 1) else {
-				continue;
-			};
-			let Some(end) = shared::offset_from_line(&ctx.line_starts, next.start_line) else {
-				continue;
-			};
-
-			edits.push(Edit {
-				start,
-				end,
-				replacement: "\n".to_owned(),
-				rule: "RUST-STYLE-SPACE-003",
-			});
-		}
+	if emit_edits && fixable {
+		edits.push(Edit {
+			start: ctx.line_starts[end_line],
+			end: ctx.line_starts[start_line - 1],
+			replacement: replacement.to_owned(),
+			rule,
+		});
 	}
 }
 
@@ -580,6 +395,20 @@ fn check_nested_module_item_order(
 			continue;
 		}
 
+		for pair in items.windows(2) {
+			let (prev, next) = (&pair[0], &pair[1]);
+			let end_line = shared::line_from_offset(&ctx.line_starts, prev.end_offset - 1);
+
+			check_item_gap(
+				ctx,
+				(prev.kind, &prev.visibility, end_line),
+				(next.kind, &next.visibility, next.line),
+				violations,
+				edits,
+				emit_edits,
+			);
+		}
+
 		check_scope_top_item_runs(ctx, &items, violations, edits, emit_edits);
 	}
 }
@@ -597,7 +426,7 @@ fn collect_scope_top_items(ctx: &FileContext, item_list: &ItemList) -> Vec<Scope
 			continue;
 		};
 		let visibility = shared::item_visibility_key(&item);
-		let attrs = item.attrs().map(|attr| attr.syntax().text().to_string()).collect::<Vec<_>>();
+		let is_test_only = matches!(item, Item::Module(_)) && syntax::is_test_only(item.attrs());
 		let hoist_for_macro_scope = scope_item_should_hoist_for_macro_scope(item_list, &item);
 
 		items.push(ScopeTopItem {
@@ -617,7 +446,7 @@ fn collect_scope_top_items(ctx: &FileContext, item_list: &ItemList) -> Vec<Scope
 			is_pub: !visibility.is_empty(),
 			visibility,
 			is_async: matches!(&item, Item::Fn(func) if func.async_token().is_some()),
-			attrs,
+			is_test_only,
 		});
 	}
 
@@ -664,10 +493,6 @@ fn scope_separator_blank_only(ctx: &FileContext, prev: &ScopeTopItem, next: &Sco
 		.is_some_and(|between| between.trim().is_empty())
 }
 
-fn is_cfg_test_scope_mod_item(item: &ScopeTopItem) -> bool {
-	item.kind == TopKind::Mod && is_cfg_test_attrs(&item.attrs)
-}
-
 fn check_scope_top_item_runs(
 	ctx: &FileContext,
 	items: &[ScopeTopItem],
@@ -682,9 +507,11 @@ fn check_scope_top_item_runs(
 		let run = &items[idx..end];
 
 		if let Some((edit, run_lines)) = build_scope_module_reorder_run_edit(ctx, run) {
-			push_scope_reorder_violations(ctx, violations, &run_lines);
+			let fixable = !ctx.ignores.blocks_edit(&edit, &ctx.line_starts);
 
-			if emit_edits {
+			push_scope_reorder_violations(ctx, violations, &run_lines, fixable);
+
+			if emit_edits && fixable {
 				edits.push(edit);
 			}
 		}
@@ -698,7 +525,7 @@ fn scope_module_reorder_run_end(ctx: &FileContext, items: &[ScopeTopItem], start
 		return start;
 	};
 
-	if is_cfg_test_scope_mod_item(first) || !is_reorderable_kind(first.kind) {
+	if first.is_test_only || !is_reorderable_kind(first.kind) {
 		return start + 1;
 	}
 
@@ -708,7 +535,7 @@ fn scope_module_reorder_run_end(ctx: &FileContext, items: &[ScopeTopItem], start
 		let previous = &items[end - 1];
 		let candidate = &items[end];
 
-		if is_cfg_test_scope_mod_item(candidate) || !is_reorderable_kind(candidate.kind) {
+		if candidate.is_test_only || !is_reorderable_kind(candidate.kind) {
 			break;
 		}
 		if !scope_separator_blank_only(ctx, previous, candidate) {
@@ -734,25 +561,16 @@ fn build_scope_module_reorder_run_edit(
 	let entries = collect_scope_module_reorder_entries(ctx, run)?;
 	let run_lines = collect_module_reorder_lines(&entries);
 	let ordered = sorted_module_reorder_entries(&entries);
-	let order_changed = entries.iter().map(|entry| entry.order).collect::<Vec<_>>()
-		!= ordered.iter().map(|entry| entry.order).collect::<Vec<_>>();
-	let run_start = run.first()?.start_offset;
-	let run_end = run.last()?.end_offset;
-	let original = ctx.text.get(run_start..run_end).unwrap_or_default();
-	let replacement = build_module_reorder_replacement(original, &ordered);
 
-	if !order_changed && replacement == original {
+	if entries.iter().map(|entry| entry.order).eq(ordered.iter().map(|entry| entry.order)) {
 		return None;
 	}
 
-	let rule = if run_lines.mod001.is_empty()
-		&& run_lines.mod002.is_empty()
-		&& run_lines.mod003.is_empty()
-	{
-		"RUST-STYLE-SPACE-003"
-	} else {
-		select_module_reorder_rule(&run_lines)
-	};
+	let run_start = run.first()?.start_offset;
+	let run_end = run.last()?.end_offset;
+	let original = ctx.text.get(run_start..run_end)?;
+	let replacement = build_module_reorder_replacement(original, &ordered);
+	let rule = select_module_reorder_rule(&run_lines);
 
 	Some((Edit { start: run_start, end: run_end, replacement, rule }, run_lines))
 }
@@ -791,6 +609,7 @@ fn push_scope_reorder_violations(
 	ctx: &FileContext,
 	violations: &mut Vec<Violation>,
 	run_lines: &ModuleReorderLines,
+	fixable: bool,
 ) {
 	for line in &run_lines.mod001 {
 		shared::push_violation(
@@ -799,17 +618,17 @@ fn push_scope_reorder_violations(
 			*line,
 			"RUST-STYLE-MOD-001",
 			"Top-level module item order does not match the required order.",
-			true,
+			fixable,
 		);
 	}
-	for line in &run_lines.mod002 {
+	for line in &run_lines.mod008 {
 		shared::push_violation(
 			violations,
 			ctx,
 			*line,
-			"RUST-STYLE-MOD-002",
+			"RUST-STYLE-MOD-008",
 			"Place pub items before non-pub items within the same group.",
-			true,
+			fixable,
 		);
 	}
 	for line in &run_lines.mod003 {
@@ -819,7 +638,7 @@ fn push_scope_reorder_violations(
 			*line,
 			"RUST-STYLE-MOD-003",
 			"Place non-async functions before async functions at the same visibility.",
-			true,
+			fixable,
 		);
 	}
 }
@@ -829,7 +648,7 @@ fn build_module_reorder_plans(
 ) -> (Vec<Edit>, HashSet<usize>, HashSet<usize>, HashSet<usize>) {
 	let mut edits = Vec::new();
 	let mut mod001_fixable_lines = HashSet::new();
-	let mut mod002_fixable_lines = HashSet::new();
+	let mut mod008_fixable_lines = HashSet::new();
 	let mut mod003_fixable_lines = HashSet::new();
 	let mut idx = 0_usize;
 
@@ -842,11 +661,17 @@ fn build_module_reorder_plans(
 			continue;
 		};
 
+		if ctx.ignores.blocks_edit(&edit, &ctx.line_starts) {
+			idx = end;
+
+			continue;
+		}
+
 		for line in run_lines.mod001 {
 			mod001_fixable_lines.insert(line);
 		}
-		for line in run_lines.mod002 {
-			mod002_fixable_lines.insert(line);
+		for line in run_lines.mod008 {
+			mod008_fixable_lines.insert(line);
 		}
 		for line in run_lines.mod003 {
 			mod003_fixable_lines.insert(line);
@@ -857,7 +682,7 @@ fn build_module_reorder_plans(
 		idx = end;
 	}
 
-	(edits, mod001_fixable_lines, mod002_fixable_lines, mod003_fixable_lines)
+	(edits, mod001_fixable_lines, mod008_fixable_lines, mod003_fixable_lines)
 }
 
 fn module_reorder_run_end(ctx: &FileContext, start: usize) -> usize {
@@ -865,7 +690,7 @@ fn module_reorder_run_end(ctx: &FileContext, start: usize) -> usize {
 		return start;
 	};
 
-	if is_cfg_test_mod_item(first) || !is_reorderable_kind(first.kind) {
+	if first.is_test_only || !is_reorderable_kind(first.kind) {
 		return start + 1;
 	}
 
@@ -875,7 +700,7 @@ fn module_reorder_run_end(ctx: &FileContext, start: usize) -> usize {
 		let previous = &ctx.top_items[end - 1];
 		let candidate = &ctx.top_items[end];
 
-		if is_cfg_test_mod_item(candidate) || !is_reorderable_kind(candidate.kind) {
+		if candidate.is_test_only || !is_reorderable_kind(candidate.kind) {
 			break;
 		}
 		if !separator_blank_only(ctx, previous, candidate) {
@@ -899,7 +724,7 @@ fn build_module_reorder_run_edit(
 	let entries = collect_module_reorder_entries(ctx, run)?;
 	let run_lines = collect_module_reorder_lines(&entries);
 
-	if run_lines.mod001.is_empty() && run_lines.mod002.is_empty() && run_lines.mod003.is_empty() {
+	if run_lines.mod001.is_empty() && run_lines.mod008.is_empty() && run_lines.mod003.is_empty() {
 		return None;
 	}
 
@@ -985,10 +810,10 @@ fn collect_module_reorder_lines(entries: &[ModuleReorderEntry]) -> ModuleReorder
 
 	for entry in entries {
 		let seen_non_pub = seen_non_pub_by_kind.get(&entry.kind).copied().unwrap_or(false);
-		let mut has_mod002_violation = false;
+		let mut has_mod008_violation = false;
 
 		if entry.is_pub && seen_non_pub {
-			has_mod002_violation = true;
+			has_mod008_violation = true;
 		}
 		if !entry.is_pub {
 			seen_non_pub_by_kind.insert(entry.kind, true);
@@ -1000,14 +825,14 @@ fn collect_module_reorder_lines(entries: &[ModuleReorderEntry]) -> ModuleReorder
 			let seen_for_kind = seen_visibility_batches_by_kind.entry(entry.kind).or_default();
 
 			if seen_for_kind.contains(&entry.visibility) {
-				has_mod002_violation = true;
+				has_mod008_violation = true;
 			}
 
 			seen_for_kind.insert(entry.visibility.clone());
 			active_visibility_batch_by_kind.insert(entry.kind, entry.visibility.clone());
 		}
-		if has_mod002_violation {
-			out.mod002.push(entry.line);
+		if has_mod008_violation {
+			out.mod008.push(entry.line);
 		}
 	}
 
@@ -1137,14 +962,14 @@ fn build_module_reorder_replacement(original: &str, ordered: &[ModuleReorderEntr
 
 fn select_module_reorder_rule(lines: &ModuleReorderLines) -> &'static str {
 	let has_mod001_violation = !lines.mod001.is_empty();
-	let has_mod002_violation = !lines.mod002.is_empty();
+	let has_mod008_violation = !lines.mod008.is_empty();
 	let has_mod003_violation = !lines.mod003.is_empty();
 
 	if has_mod001_violation {
 		"RUST-STYLE-MOD-001"
-	} else if has_mod003_violation && !has_mod002_violation {
+	} else if has_mod003_violation && !has_mod008_violation {
 		"RUST-STYLE-MOD-003"
 	} else {
-		"RUST-STYLE-MOD-002"
+		"RUST-STYLE-MOD-008"
 	}
 }
