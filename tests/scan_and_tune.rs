@@ -164,3 +164,89 @@ fn tune_extracts_an_independent_dispatch_arm_and_preserves_behavior() {
 
 	assert!(ok && output.contains("Applied 0 fix(es)"), "{output}");
 }
+
+#[test]
+fn tune_resolves_private_module_aliases_across_files_in_the_owning_target() {
+	let root = Fixture::new("module-alias");
+
+	fs::create_dir_all(root.join("src/owner")).expect("Create source directory.");
+	fs::write(
+		root.join("Cargo.toml"),
+		"[package]\nname='alias_paths'\nversion='0.1.0'\nedition='2024'\n",
+	)
+	.expect("Write manifest.");
+	fs::write(root.join("src/lib.rs"), "mod original { pub struct First; pub struct Second; pub const VALUE: u8 = 17; }\npub mod owner;\n").expect("Write library.");
+	fs::write(root.join("src/owner.rs"), "use crate::original as short;\npub mod child;\n")
+		.expect("Write owner.");
+	fs::write(root.join("src/owner/child.rs"), "use super::short::{self, First, Second};\npub fn value(_: First, _: Second) -> u8 { short::VALUE + super::short::VALUE }\n#[test] fn check_value() { assert_eq!(value(First,Second), 34); }\n").expect("Write child.");
+	fs::write(root.join("src/main.rs"), "mod owner { pub mod short {pub const VALUE: u8 = 91;} }\nfn main() { assert_eq!(crate::owner::short::VALUE, 91); }\n").expect("Write binary.");
+
+	assert!(
+		Command::new("git")
+			.current_dir(&root)
+			.args(["init", "-q"])
+			.status()
+			.expect("Initialize repository.")
+			.success()
+	);
+
+	let (_, before) = run(&root, "curate");
+
+	assert!(before.contains("Use the original module path"), "{before}");
+
+	let (ok, report) = run(&root, "tune");
+
+	assert!(ok && !report.contains("[RUST-STYLE-IMPORT-014]"), "{report}");
+
+	let owner = fs::read_to_string(root.join("src/owner.rs")).expect("Read owner.");
+	let child = fs::read_to_string(root.join("src/owner/child.rs")).expect("Read child.");
+	let binary = fs::read_to_string(root.join("src/main.rs")).expect("Read binary.");
+
+	assert!(!owner.contains(" as short"), "{owner}");
+	assert!(!child.contains("short::") && child.contains("crate::original"), "{child}");
+	assert!(binary.contains("crate::owner::short::VALUE"), "{binary}");
+	assert!(
+		Command::new("cargo")
+			.current_dir(&root)
+			.args(["test", "--quiet"])
+			.status()
+			.expect("Test targets.")
+			.success()
+	);
+
+	let (ok, report) = run(&root, "tune");
+
+	assert!(ok && report.contains("Applied 0 fix(es)"), "{report}");
+}
+
+#[test]
+fn curate_keeps_conditional_public_ignored_and_shared_target_aliases() {
+	let root = Fixture::new("ambiguous-alias");
+
+	fs::create_dir_all(root.join("src")).expect("Create source directory.");
+	fs::write(
+		root.join("Cargo.toml"),
+		"[package]\nname='ambiguous_paths'\nversion='0.1.0'\nedition='2024'\n",
+	)
+	.expect("Write manifest.");
+	fs::write(root.join("src/lib.rs"), "pub mod real { pub const A: u8 = 1; }\n#[cfg(unix)] use crate::real as configured;\npub use crate::real as exported;\n// vstyle:off RUST-STYLE-IMPORT-014\nuse crate::real as kept;\n// vstyle:on RUST-STYLE-IMPORT-014\nuse crate::real as shared_name;\nmod child;\nmod shared;\n").expect("Write library.");
+	fs::write(root.join("src/child.rs"), "#[cfg(unix)] fn first() -> u8 { crate::configured::A }\nfn second() -> u8 { crate::exported::A + crate::kept::A }\n// vstyle:off RUST-STYLE-IMPORT-014\nfn third() -> u8 {crate::shared_name::A}\n").expect("Write child.");
+	fs::write(root.join("src/main.rs"), "mod alternate {pub const A: u8 = 2;}\nuse crate::alternate as shared_name;\n#[cfg_attr(unix, path = \"shared.rs\")] mod alternate_child;\nfn main() {}\n").expect("Write binary.");
+	fs::write(root.join("src/alternate_child.rs"), "").expect("Write default child.");
+	fs::write(root.join("src/shared.rs"), "fn value() -> u8 { crate::shared_name::A }\n")
+		.expect("Write shared source.");
+
+	assert!(
+		Command::new("git")
+			.current_dir(&root)
+			.args(["init", "-q"])
+			.status()
+			.expect("Initialize repository.")
+			.success()
+	);
+
+	let (_, report) = run(&root, "curate");
+
+	assert!(report.contains("Import alias `shared_name`"), "{report}");
+	assert!(!report.contains("Use the original module path"), "{report}");
+}

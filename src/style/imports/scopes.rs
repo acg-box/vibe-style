@@ -187,6 +187,34 @@ pub(super) fn symbol_referenced_by_child_module(ctx: &FileContext, symbol: &str)
 	symbol_referenced_by_descendant(ctx, ctx.source_file.syntax(), owner, symbol)
 }
 
+pub(super) fn rooted_module_reference(
+	syntax: &SyntaxNode,
+	owner: &[String],
+	reference: &str,
+) -> Option<String> {
+	if reference.starts_with("crate::") {
+		return Some(reference.to_owned());
+	}
+
+	let mut current = owner.to_vec();
+	let mut inline = syntax
+		.ancestors()
+		.filter_map(Module::cast)
+		.filter_map(|m| m.name().map(|n| n.text().to_string()))
+		.collect::<Vec<_>>();
+
+	inline.reverse();
+	current.extend(inline);
+
+	if let Some((depth, tail)) = leading_super_depth_and_tail(reference) {
+		let len = current.len().checked_sub(depth)?;
+
+		return Some(crate_absolute_use_path(&current[..len], tail));
+	}
+
+	reference.strip_prefix("self::").map(|tail| crate_absolute_use_path(&current, tail))
+}
+
 pub(crate) fn exported_symbols_from_super_scope(use_item: &Use) -> Option<BTreeSet<String>> {
 	let current_module = use_item.syntax().ancestors().find_map(Module::cast)?;
 	let current_module_item_list = current_module.item_list()?;
@@ -1417,24 +1445,8 @@ fn record_module_reference(
 	reference: &str,
 	references: &mut HashSet<String>,
 ) {
-	let mut current = owner.to_vec();
-	let mut inline = syntax
-		.ancestors()
-		.filter_map(Module::cast)
-		.filter_map(|m| m.name().map(|n| n.text().to_string()))
-		.collect::<Vec<_>>();
-
-	inline.reverse();
-	current.extend(inline);
-
-	if let Some((depth, tail)) = leading_super_depth_and_tail(reference) {
-		if depth <= current.len() {
-			references.insert(crate_absolute_use_path(&current[..current.len() - depth], tail));
-		}
-	} else if let Some(tail) = reference.strip_prefix("self::") {
-		references.insert(crate_absolute_use_path(&current, tail));
-	} else if reference.starts_with("crate::") {
-		references.insert(reference.to_owned());
+	if let Some(path) = rooted_module_reference(syntax, owner, reference) {
+		references.insert(path);
 	}
 }
 

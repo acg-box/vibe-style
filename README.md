@@ -56,7 +56,7 @@ Check Rust and Swift source. Apply compiler-validated Rust fixes and Swift numer
 - `RUST-STYLE-IMPORT-011` — Order `#[derive(...)]` entries like imports: `std`/`core`/`alloc` first, then third-party derives, then workspace derives; alphabetize within each group.
 - `RUST-STYLE-IMPORT-012` — Do not add crate keep-alive imports `use dep as _;` unless another path in the same package uses that crate.
 - `RUST-STYLE-IMPORT-013` — Normalize nested import trees and group local module re-exports. For example, write `use a::{b::{self, c}}` for `use a::{b, b::c}`.
-- `RUST-STYLE-IMPORT-014` — Remove named import aliases when their uses can be qualified safely.
+- `RUST-STYLE-IMPORT-014` — Remove named import aliases when their uses can be qualified safely. For an unconditional private alias of a crate module, tune can qualify references in child files before it removes the alias from its owner. It keeps files shared by different targets unchanged for this rewrite.
 - `RUST-STYLE-IMPORT-015` — Use `as _` for traits needed only for method resolution and a named import for traits referenced by name.
 
 **Types and generics**

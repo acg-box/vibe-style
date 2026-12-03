@@ -1,5 +1,6 @@
 mod aliases;
 mod analysis;
+mod consumers;
 mod derives;
 mod groups;
 mod local;
@@ -182,6 +183,8 @@ pub(crate) fn check_import_rules(
 	if ctx.path.file_name().is_some_and(|name| name == "error.rs") {
 		return;
 	}
+
+	consumers::check_ancestor_aliases(ctx, violations, edits, emit_edits);
 
 	let analysis = analysis::build_import_analysis(ctx, use_runs, use_items);
 	let import004_fixed_lines = planning::apply_use_item_rules(

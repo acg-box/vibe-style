@@ -7,16 +7,19 @@ use std::{
 
 use ra_ap_syntax::{
 	AstNode, AstToken, Edition, SourceFile, SyntaxNode,
-	ast::{self, HasAttrs, HasName, Module},
+	ast::{self, HasAttrs, HasName, HasVisibility, Module, Use},
 };
 
-use crate::style::{syntax, workspace};
+use crate::style::{ignore::IgnoreScopes, shared, syntax, workspace};
 
-type FileModules = BTreeMap<PathBuf, BTreeSet<ModuleContext>>;
+pub(crate) struct AncestorAliases {
+	pub(crate) owner: Vec<String>,
+	pub(crate) paths: BTreeMap<String, String>,
+}
 
 #[derive(Debug, Default)]
 pub(crate) struct ModuleIndex {
-	packages: Mutex<BTreeMap<PathBuf, Arc<OnceLock<FileModules>>>>,
+	packages: Mutex<BTreeMap<PathBuf, Arc<OnceLock<PackageModules>>>>,
 }
 impl ModuleIndex {
 	pub(crate) fn is_test_only(&self, path: &Path) -> bool {
@@ -44,7 +47,46 @@ impl ModuleIndex {
 		}
 	}
 
+	pub(crate) fn ancestor_aliases(&self, path: &Path, text: &str) -> Option<AncestorAliases> {
+		self.lookup(path, |package, file| {
+			let contexts = package.files.get(file)?;
+			let owner = contexts.first()?;
+
+			if contexts.iter().any(|ctx| ctx.root != owner.root || ctx.path != owner.path) {
+				return None;
+			}
+
+			let bindings = package.targets.get(&owner.root)?;
+			let aliases = bindings
+				.aliases
+				.iter()
+				.filter(|(alias, target)| {
+					let Some((name, parent)) = alias.split_last() else { return false };
+
+					owner.path.len() > parent.len()
+						&& owner.path.starts_with(parent)
+						&& text.contains(name)
+						&& bindings.modules.contains(*target)
+				})
+				.map(|(name, target)| {
+					(format!("crate::{}", name.join("::")), format!("crate::{}", target.join("::")))
+				})
+				.collect::<BTreeMap<_, _>>();
+
+			(!aliases.is_empty())
+				.then(|| AncestorAliases { owner: owner.path.clone(), paths: aliases })
+		})
+	}
+
 	fn contexts(&self, path: &Path) -> Option<BTreeSet<ModuleContext>> {
+		self.lookup(path, |package, file| package.files.get(file).cloned())
+	}
+
+	fn lookup<T>(
+		&self,
+		path: &Path,
+		lookup: impl FnOnce(&PackageModules, &Path) -> Option<T>,
+	) -> Option<T> {
 		let target = path.canonicalize().ok()?;
 		let dir = find_crate_dir(&target)?;
 		let package = self
@@ -56,12 +98,26 @@ impl ModuleIndex {
 			.clone();
 		let modules = package.get_or_init(|| collect_package_modules(&dir));
 
-		modules.get(&target).cloned()
+		lookup(modules, &target)
 	}
+}
+
+#[derive(Debug, Default)]
+struct PackageModules {
+	files: BTreeMap<PathBuf, BTreeSet<ModuleContext>>,
+	targets: BTreeMap<PathBuf, TargetBindings>,
+}
+
+#[derive(Debug, Default)]
+struct TargetBindings {
+	modules: BTreeSet<Vec<String>>,
+	aliases: BTreeMap<Vec<String>, Vec<String>>,
 }
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 struct ModuleContext {
+	root: PathBuf,
+	unconditional: bool,
 	path: Vec<String>,
 	test_only: bool,
 	library: bool,
@@ -109,15 +165,21 @@ pub(crate) fn declared_child_file(
 	})
 }
 
-fn collect_package_modules(crate_dir: &Path) -> FileModules {
+fn collect_package_modules(crate_dir: &Path) -> PackageModules {
 	let roots = workspace::package_target_roots(crate_dir).ok().flatten().unwrap_or_else(|| {
 		vec![(crate_dir.join("src/lib.rs"), true), (crate_dir.join("src/main.rs"), false)]
 	});
-	let mut modules = BTreeMap::new();
+	let mut modules = PackageModules::default();
 	let mut stack = HashSet::new();
 
 	for (root, library) in roots.into_iter().collect::<BTreeSet<_>>() {
-		let context = ModuleContext { path: Vec::new(), test_only: false, library };
+		let context = ModuleContext {
+			root: root.clone(),
+			unconditional: true,
+			path: Vec::new(),
+			test_only: false,
+			library,
+		};
 
 		collect_declared_module_paths(&root, &context, &mut stack, &mut modules);
 	}
@@ -129,7 +191,7 @@ fn collect_declared_module_paths(
 	file: &Path,
 	context: &ModuleContext,
 	stack: &mut HashSet<PathBuf>,
-	modules: &mut FileModules,
+	modules: &mut PackageModules,
 ) {
 	let Ok(file) = file.canonicalize() else {
 		return;
@@ -139,15 +201,21 @@ fn collect_declared_module_paths(
 		return;
 	}
 
-	modules.entry(file.clone()).or_default().insert(context.clone());
+	modules.files.entry(file.clone()).or_default().insert(context.clone());
 
 	if let Ok(text) = fs::read_to_string(&file) {
 		let parsed = SourceFile::parse(&text, Edition::CURRENT);
+
+		if context.unconditional && text.contains("as") && parsed.errors().is_empty() {
+			collect_private_aliases(context, &parsed.tree(), &text, modules);
+		}
+
 		let parent = file.parent().unwrap_or(&file);
-		let directory = if matches!(
-			file.file_name().and_then(|name| name.to_str()),
-			Some("lib.rs" | "main.rs" | "mod.rs")
-		) {
+		let directory = if context.path.is_empty()
+			|| matches!(
+				file.file_name().and_then(|name| name.to_str()),
+				Some("lib.rs" | "main.rs" | "mod.rs")
+			) {
 			parent.to_path_buf()
 		} else {
 			parent.join(file.file_stem().unwrap_or_default())
@@ -166,13 +234,48 @@ fn collect_declared_module_paths(
 	stack.remove(&file);
 }
 
+fn collect_private_aliases(
+	context: &ModuleContext,
+	file: &SourceFile,
+	text: &str,
+	modules: &mut PackageModules,
+) {
+	let lines = shared::build_line_starts(text);
+	let ignores = IgnoreScopes::rust(file, text, &lines);
+	let bindings = modules.targets.entry(context.root.clone()).or_default();
+
+	for item in file.syntax().children().filter_map(Use::cast) {
+		if item.visibility().is_some() || item.attrs().next().is_some() {
+			continue;
+		}
+
+		let (start, end) = shared::text_range_to_lines(&lines, item.syntax().text_range());
+
+		if ignores.intersects("RUST-STYLE-IMPORT-014", start, end) {
+			continue;
+		}
+
+		for binding in syntax::use_bindings(&item).into_iter().flatten() {
+			let Some(name) = binding.alias.filter(|s| s != "_") else { continue };
+			let Some((head, tail)) = binding.path.split_first() else { continue };
+
+			if head == "crate" && !tail.is_empty() {
+				let mut alias = context.path.clone();
+
+				alias.push(name);
+				bindings.aliases.insert(alias, tail.to_vec());
+			}
+		}
+	}
+}
+
 fn collect_module_declarations(
 	syntax: &SyntaxNode,
 	path_directory: &Path,
 	directory: &Path,
 	owner: &ModuleContext,
 	stack: &mut HashSet<PathBuf>,
-	modules: &mut FileModules,
+	modules: &mut PackageModules,
 ) {
 	for module in syntax.children().filter_map(Module::cast) {
 		let Some(name) = module.name().map(|name| name.text().to_string()) else {
@@ -183,7 +286,25 @@ fn collect_module_declarations(
 
 		module_path.push(name.clone());
 
-		let context = ModuleContext { path: module_path, test_only, library: owner.library };
+		let unconditional = owner.unconditional
+			&& module.attrs().all(|attr| attr.path().is_some_and(|p| p.syntax().text() == "path"));
+
+		if unconditional {
+			modules
+				.targets
+				.entry(owner.root.clone())
+				.or_default()
+				.modules
+				.insert(module_path.clone());
+		}
+
+		let context = ModuleContext {
+			root: owner.root.clone(),
+			unconditional,
+			path: module_path,
+			test_only,
+			library: owner.library,
+		};
 
 		if let Some(items) = module.item_list() {
 			let nested = directory.join(&name);
@@ -196,6 +317,34 @@ fn collect_module_declarations(
 		let file = declared_child_file(&module, path_directory, directory, &name);
 
 		collect_declared_module_paths(&file, &context, stack, modules);
+
+		// A conditional path can make another target share this source file.
+		for attr in module
+			.attrs()
+			.filter(|attr| attr.path().is_some_and(|p| p.syntax().text() == "cfg_attr"))
+		{
+			let tokens = attr
+				.syntax()
+				.descendants_with_tokens()
+				.filter_map(|part| part.into_token())
+				.filter(|token| !token.kind().is_trivia())
+				.collect::<Vec<_>>();
+
+			for group in tokens.windows(3) {
+				if group[0].text() == "path"
+					&& group[1].text() == "="
+					&& let Some(path) = ast::String::cast(group[2].clone())
+						.and_then(|lit| lit.value().ok().map(|v| v.into_owned()))
+				{
+					collect_declared_module_paths(
+						&path_directory.join(path),
+						&context,
+						stack,
+						modules,
+					);
+				}
+			}
+		}
 	}
 }
 
