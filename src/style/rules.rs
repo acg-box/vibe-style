@@ -54,7 +54,7 @@ pub(super) fn collect_filtered_violations(
 	quality::check_logging_quality(ctx, &mut violations);
 	quality::check_expect_unwrap(ctx, &mut violations);
 	quality::check_numeric_literals(ctx, &mut violations, &mut edits, with_fixes);
-	quality::check_function_length(ctx, &mut violations);
+	quality::check_function_length(ctx, &mut violations, &mut edits, with_fixes);
 	spacing::check_vertical_spacing(ctx, &mut violations, &mut edits, with_fixes);
 	quality::check_test_rules(ctx, &mut violations);
 

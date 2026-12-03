@@ -906,7 +906,8 @@ fn apply_filtered_fix_passes(
 
 		if !with_binding_rewrites {
 			edits.retain(|edit| {
-				!edit.rule.starts_with("RUST-STYLE-IMPORT-") && edit.rule != "RUST-STYLE-LET-001"
+				!edit.rule.starts_with("RUST-STYLE-IMPORT-")
+					&& !matches!(edit.rule, "RUST-STYLE-LET-001" | "RUST-STYLE-READ-002")
 			});
 		}
 		if with_import_shortening {

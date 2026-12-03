@@ -113,3 +113,54 @@ mod mac_tests {}
 	assert!(ok && second.contains("Applied 0 fix(es)"), "{second}");
 	assert_eq!(fs::read_to_string(&file).expect("Read second run."), rewritten);
 }
+
+#[test]
+fn tune_extracts_an_independent_dispatch_arm_and_preserves_behavior() {
+	let root = Fixture::new("extract-arm");
+
+	fs::create_dir(root.join("src")).expect("Create source directory.");
+	fs::write(
+		root.join("Cargo.toml"),
+		"[package]\nname='dispatch'\nversion='0.1.0'\nedition='2024'\n",
+	)
+	.expect("Write manifest.");
+
+	let cases =
+		(0..105).map(|i| format!("            \"id{i}\" => Some({i}),\n")).collect::<String>();
+	let steps = "                self.0 += 1;\n".repeat(20);
+	let source = format!(
+		"pub struct Counter(pub usize);\nimpl Counter {{\n    pub fn dispatch(&mut self, name: &str) -> Option<usize> {{\n        match name {{\n{cases}            \"increment\" => {{\n                if self.0 == 0 {{ return None; }}\n{steps}                Some(self.0)\n            }}\n            _ => None,\n        }}\n    }}\n}}\n#[test] fn retains_results() {{assert_eq!(Counter(0).dispatch(\"increment\"),None);assert_eq!(Counter(1).dispatch(\"increment\"),Some(21));assert_eq!(Counter(0).dispatch(\"id17\"),Some(17));}}\n"
+	);
+
+	fs::write(root.join("src/lib.rs"), source).expect("Write source.");
+
+	assert!(
+		Command::new("git")
+			.current_dir(&root)
+			.arg("init")
+			.arg("--quiet")
+			.status()
+			.expect("Initialize repository.")
+			.success()
+	);
+
+	let (ok, output) = run(&root, "tune");
+
+	assert!(ok && !output.contains("[RUST-STYLE-READ-002]"), "{output}");
+
+	let after = fs::read_to_string(root.join("src/lib.rs")).expect("Read rewritten source.");
+
+	assert!(after.contains("fn dispatch_increment("), "{after}");
+	assert!(
+		Command::new("cargo")
+			.current_dir(&root)
+			.args(["test", "--quiet"])
+			.status()
+			.expect("Run fixture.")
+			.success()
+	);
+
+	let (ok, output) = run(&root, "tune");
+
+	assert!(ok && output.contains("Applied 0 fix(es)"), "{output}");
+}

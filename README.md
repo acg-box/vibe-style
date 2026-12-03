@@ -83,7 +83,7 @@ Check Rust and Swift source. Apply compiler-validated Rust fixes and Swift numer
 
 **Readability and spacing**
 
-- `RUST-STYLE-READ-002` — Limit Rust function bodies to 120 lines of code. Exclude the signature, the outer braces, blank lines, and comment-only lines. Count all lines of a multiline literal.
+- `RUST-STYLE-READ-002` — Limit Rust function bodies to 120 lines of code. Exclude the signature, the outer braces, blank lines, and comment-only lines. Count all lines of a multiline literal. Rust tune can move a self-contained literal dispatch arm to a private helper when both bodies fit the limit.
 - `RUST-STYLE-SPACE-003` — Do not insert blank lines within the same statement type. Use exactly one blank line between different statement types. Keep constant declaration groups compact only within the same visibility batch.
 - `RUST-STYLE-SPACE-004` — Insert one blank line before a return or final tail expression in a multi-statement body.
 - `RUST-STYLE-SPACE-005` — Separate visibility batches of the same item kind with one blank line.

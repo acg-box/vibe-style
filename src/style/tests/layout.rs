@@ -1041,7 +1041,7 @@ fn function_length_counts_code_lines_and_preserves_multiline_literals() {
 		.expect("Read Rust source.");
 	let mut findings = Vec::new();
 
-	quality::check_function_length(&ctx, &mut findings);
+	quality::check_function_length(&ctx, &mut findings, &mut Vec::new(), false);
 
 	assert_eq!(findings.len(), 1);
 	assert!(findings[0].message.contains("121 code lines"));
@@ -1082,5 +1082,29 @@ fn inline_visibility_gaps_have_one_owner_and_respect_scoped_exceptions() {
 		fixes::apply_edits(&mut rewritten, edits).expect("Apply edits.");
 
 		assert_eq!(rewritten, if count == 0 { text } else { text.replace("\n\n\n", "\n\n") });
+	}
+}
+
+#[test]
+fn extracting_an_arm_preserves_local_captures_and_ignored_regions() {
+	let padding = "            do_work();\n".repeat(30);
+	let other = (0..100).map(|i| format!("\"id{i}\" => (),\n")).collect::<String>();
+
+	for extra in ["let field = 1;", "use crate::another::field;", ""] {
+		let directive = if extra.is_empty() { "// vstyle:off RUST-STYLE-READ-002\n" } else { "" };
+		let body = padding.replacen("do_work();", "read(field);", 1);
+		let text = format!(
+			"{directive}fn dispatch(key: &str) {{ {extra}\nmatch key {{\n{other}\"field\" => {{\n{body}}}\n_ => (),\n}}\n}}\n"
+		);
+		let ctx = shared::read_file_context_from_text(Path::new("captures.rs"), text)
+			.expect("Parse source.")
+			.expect("Rust source.");
+		let (found, edits) = rules::collect_violations(&ctx, true);
+
+		assert!(!edits.iter().any(|e| e.rule == "RUST-STYLE-READ-002"));
+		assert_eq!(
+			found.iter().filter(|v| v.rule == "RUST-STYLE-READ-002" && !v.fixable).count(),
+			usize::from(!extra.is_empty())
+		);
 	}
 }

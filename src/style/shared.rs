@@ -297,6 +297,7 @@ pub(crate) fn check_body_line_count(
 	line: usize,
 	count: usize,
 	language: StyleLanguage,
+	fixable: bool,
 	violations: &mut Vec<Violation>,
 ) {
 	if count > FUNCTION_LINE_LIMIT {
@@ -305,7 +306,7 @@ pub(crate) fn check_body_line_count(
 			StyleLanguage::Swift => "SWIFT-STYLE-READ-002",
 		};
 
-		violations.push(Violation { file: path.to_owned(), line, rule, fixable: false,
+		violations.push(Violation { file: path.to_owned(), line, rule, fixable,
             message: format!("Function body has {count} code lines; keep functions at or under {FUNCTION_LINE_LIMIT} code lines.") });
 	}
 }

@@ -121,6 +121,7 @@ fn analyze_source(path: &Path, text: &str) -> Result<(Vec<Violation>, Vec<Edit>)
 						line,
 						count_body_lines(body),
 						StyleLanguage::Swift,
+						false,
 						&mut violations,
 					);
 				}

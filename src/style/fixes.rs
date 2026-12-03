@@ -193,6 +193,7 @@ fn allows_literal_overlap(rule: &str) -> bool {
 				| "RUST-STYLE-MOD-008"
 				| "RUST-STYLE-MOD-003"
 				| "RUST-STYLE-MOD-005"
+				| "RUST-STYLE-READ-002"
 				| "RUST-STYLE-GENERICS-001"
 				| "RUST-STYLE-IMPL-004"
 				| "RUST-STYLE-IMPL-005"

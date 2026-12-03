@@ -4,11 +4,12 @@ use ra_ap_syntax::{
 	AstNode, AstToken, SyntaxKind,
 	ast::{
 		self, Fn, HasArgList, HasAttrs, HasModuleItem, HasName, Item, Literal, LiteralKind,
-		MacroCall, MethodCallExpr, Module,
+		MacroCall, MethodCallExpr, Module, StmtList,
 	},
 };
 
 use crate::style::{
+	extract,
 	shared::{
 		self, Edit, FUNCTION_LINE_LIMIT, FileContext, SNAKE_CASE_RE, StyleLanguage, Violation,
 	},
@@ -210,7 +211,12 @@ pub(crate) fn function_ranges(ctx: &FileContext) -> Vec<(usize, usize)> {
 	ranges
 }
 
-pub(crate) fn check_function_length(ctx: &FileContext, violations: &mut Vec<Violation>) {
+pub(crate) fn check_function_length(
+	ctx: &FileContext,
+	violations: &mut Vec<Violation>,
+	edits: &mut Vec<Edit>,
+	emit_edits: bool,
+) {
 	for function in ctx.source_file.syntax().descendants().filter_map(Fn::cast) {
 		let Some(body) = function.body().and_then(|body| body.stmt_list()) else { continue };
 		let (first, last) =
@@ -220,27 +226,51 @@ pub(crate) fn check_function_length(ctx: &FileContext, violations: &mut Vec<Viol
 			continue;
 		}
 
-		let mut count = 0;
-		let mut previous = 0;
-		let open = body.l_curly_token();
-		let close = body.r_curly_token();
+		let count = body_code_lines(ctx, &body);
 
-		for token in body.syntax().descendants_with_tokens().filter_map(|part| part.into_token()) {
-			if token.kind().is_trivia()
-				|| Some(&token) == open.as_ref()
-				|| Some(&token) == close.as_ref()
+		if count > FUNCTION_LINE_LIMIT {
+			let plan = extract::terminal_arm(ctx, &function, count)
+				.filter(|edit| !ctx.ignores.blocks_edit(edit, &ctx.line_starts));
+
+			shared::check_body_line_count(
+				&ctx.path,
+				first,
+				count,
+				StyleLanguage::Rust,
+				plan.is_some(),
+				violations,
+			);
+
+			if let Some(edit) = plan
+				&& emit_edits
 			{
-				continue;
+				edits.push(edit);
 			}
+		}
+	}
+}
 
-			let (start, end) = shared::text_range_to_lines(&ctx.line_starts, token.text_range());
+pub(crate) fn body_code_lines(ctx: &FileContext, body: &StmtList) -> usize {
+	let mut count = 0;
+	let mut previous = 0;
+	let open = body.l_curly_token();
+	let close = body.r_curly_token();
 
-			count += (end + 1).saturating_sub(start.max(previous + 1));
-			previous = end;
+	for token in body.syntax().descendants_with_tokens().filter_map(|part| part.into_token()) {
+		if token.kind().is_trivia()
+			|| Some(&token) == open.as_ref()
+			|| Some(&token) == close.as_ref()
+		{
+			continue;
 		}
 
-		shared::check_body_line_count(&ctx.path, first, count, StyleLanguage::Rust, violations);
+		let (start, end) = shared::text_range_to_lines(&ctx.line_starts, token.text_range());
+
+		count += (end + 1).saturating_sub(start.max(previous + 1));
+		previous = end;
 	}
+
+	count
 }
 
 pub(crate) fn check_test_rules(ctx: &FileContext, violations: &mut Vec<Violation>) {
