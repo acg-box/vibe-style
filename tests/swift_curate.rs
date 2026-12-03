@@ -159,7 +159,8 @@ fn assert_swift_curate_reports_expected_violations(temp_dir: &Path) {
 		"SWIFT-STYLE-FILE-001",
 		"SWIFT-STYLE-IMPORT-004",
 		"SWIFT-STYLE-TYPE-001",
-		"SWIFT-STYLE-RUNTIME-001",
+		"SWIFT-STYLE-RUNTIME-002",
+		"SWIFT-STYLE-RUNTIME-004",
 		"SWIFT-STYLE-NUM-002",
 		"SWIFT-STYLE-READ-002",
 	] {
@@ -167,7 +168,7 @@ fn assert_swift_curate_reports_expected_violations(temp_dir: &Path) {
 	}
 
 	assert!(
-		!stdout.contains("Tests/AppTests.swift:2:1: [SWIFT-STYLE-RUNTIME-001]"),
+		!stdout.contains("Tests/AppTests.swift:2:1: [SWIFT-STYLE-RUNTIME-004]"),
 		"Swift test files should not report force operators:\n{stdout}"
 	);
 	assert!(
@@ -220,5 +221,55 @@ fn swiftpm_package_runs_without_cargo_or_git() {
 		assert!(stdout.contains("Count.swift:1:1: [SWIFT-STYLE-NUM-002]"), "{stdout}");
 		assert_eq!(stdout.matches("SWIFT-STYLE-NUM-002").count(), 1);
 		assert!(stdout.contains("Checked 2 file(s)"), "{stdout}");
+	}
+}
+
+#[test]
+fn swift_tune_groups_only_numeric_tokens_in_one_run() {
+	let root = Fixture::new("swift-tune");
+
+	fs::write(root.join("Package.swift"), "import PackageDescription\n")
+		.expect("Write Swift manifest.");
+
+	let input = r##"let original = #"value 12345 \#(12345)"#
+// vstyle:off SWIFT-STYLE-NUM-002
+let kept = 12345
+// vstyle:on SWIFT-STYLE-NUM-002
+let range = 12345...67890
+let decimal = 12345.67890
+let exponent = 1e12345
+let hex = 0x12345
+#if swift(>=5.12345)
+@available(iOS 12345, *)
+func supported() { if #available(iOS 12345, *) {} }
+#endif
+let check = value!
+"##;
+	let file = root.join("Values.swift");
+
+	fs::write(&file, input).expect("Write Swift source.");
+
+	for expected in [4, 0] {
+		let run = Command::new(env!("CARGO_BIN_EXE_vstyle"))
+			.current_dir(&root)
+			.args(["tune", "--language", "swift", "--workspace", "--strict"])
+			.output()
+			.expect("Tune Swift.");
+		let stdout = String::from_utf8_lossy(&run.stdout);
+
+		assert_eq!(run.status.code(), Some(1), "{stdout}");
+		assert!(stdout.contains(&format!("Applied {expected} fix(es)")), "{stdout}");
+		assert!(stdout.contains("SWIFT-STYLE-RUNTIME-002"), "{stdout}");
+		assert!(!stdout.contains("SWIFT-STYLE-NUM-002"), "{stdout}");
+
+		let output = fs::read_to_string(&file).expect("Read rewritten Swift.");
+
+		assert_eq!(
+			output,
+			input
+				.replace(r"\#(12345)", r"\#(12_345)")
+				.replace("12345...67890", "12_345...67_890")
+				.replace("12345.67890", "12_345.67890")
+		);
 	}
 }

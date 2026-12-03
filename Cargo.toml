@@ -40,7 +40,9 @@ clap           = { version = "~4.6", features = ["derive"] }
 color-eyre     = { version = "~0.6", default-features = false, features = ["track-caller"] }
 ignore         = { version = "~0.4" }
 # rust-analyzer releases can break APIs in each 0.0.x release.
-ra_ap_syntax = { version = "=0.0.369" }
-rayon        = { version = "~1.12" }
-regex        = { version = "~1.13", default-features = false, features = ["perf", "std", "unicode-perl"] }
-serde_json   = { version = "~1.0" }
+ra_ap_syntax      = { version = "=0.0.369" }
+rayon             = { version = "~1.12" }
+regex             = { version = "~1.13", default-features = false, features = ["perf", "std", "unicode-perl"] }
+serde_json        = { version = "~1.0" }
+tree-sitter       = { version = "~0.25" }
+tree-sitter-swift = { version = "~0.7" }

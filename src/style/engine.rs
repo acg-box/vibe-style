@@ -13,7 +13,7 @@ use crate::style::{
 	fixes,
 	module_tree::ModuleIndex,
 	rules, semantic,
-	shared::{self, CargoOptions, RunSummary, Violation},
+	shared::{self, CargoOptions, RunSummary, StyleLanguage, Violation},
 	swift,
 	transaction::EditTransaction,
 	types::{self, RULE_ID},
@@ -123,6 +123,27 @@ fn run_fix_inner(
 	if checked.fixable_files.is_empty() {
 		return Ok(checked.summary);
 	}
+	if cargo_options.language == StyleLanguage::Swift {
+		let mut applied = 0;
+
+		for path in checked.fixable_files {
+			let before = fs::read_to_string(&path)?;
+			let (after, count) = swift::group_numeric_literals(&path, &before)?;
+
+			if count != 0 {
+				transaction.write(&path, &before, &after)?;
+
+				applied += count;
+			}
+		}
+
+		let mut summary = scan_with_progress(cargo_options, "final", progress)?.summary;
+
+		summary.applied_fix_count = applied;
+
+		return Ok(summary);
+	}
+
 	let scopes = resolve_fix_round_scopes(cargo_options)?;
 	let mut applied = 0;
 	let mut fewest_fixable = checked.summary.fixable_count();

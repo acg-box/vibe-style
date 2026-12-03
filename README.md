@@ -2,7 +2,7 @@
 
 # vibe-style
 
-Check Rust style with syntax and semantic analysis, run read-only Swift checks, and apply validated Rust fixes.
+Check Rust and Swift source. Apply compiler-validated Rust fixes and Swift numeric formatting.
 
 [![License](https://img.shields.io/badge/License-GPLv3%20only-blue.svg)](https://spdx.org/licenses/GPL-3.0-only.html)
 [![Docs](https://img.shields.io/badge/docs-OpenWiki-blue)](openwiki/quickstart.md)
@@ -93,17 +93,18 @@ Check Rust style with syntax and semantic analysis, run read-only Swift checks, 
 - `RUST-STYLE-TEST-001` — Use descriptive `snake_case` test names.
 - `RUST-STYLE-TEST-002` — Reserve `#[cfg(test)] mod _test` for anonymous keep-alive imports (`as _`).
 
-**Swift first batch**
+**Swift**
 
-- `SWIFT-STYLE-FILE-001`: Do not use `mod.swift`; use flat Swift entry files.
-- `SWIFT-STYLE-IMPORT-004`: Do not import individual Swift symbols; import modules instead.
-- `SWIFT-STYLE-TYPE-001`: Do not add `typealias` declarations that are only pure renames.
-- `SWIFT-STYLE-RUNTIME-001`: Do not use force unwraps, force casts, or `try!` in non-test Swift code.
-- `SWIFT-STYLE-NUM-002`: Use underscore grouping for integers with more than three digits.
-- `SWIFT-STYLE-READ-002`: Keep functions at or under 120 lines.
+- `SWIFT-STYLE-FILE-001` — Use flat Swift entry files instead of `mod.swift`.
+- `SWIFT-STYLE-IMPORT-004` — Import Swift modules instead of individual symbols.
+- `SWIFT-STYLE-TYPE-001` — Report simple and module-qualified type renames.
+- `SWIFT-STYLE-RUNTIME-002` — Report postfix force unwraps in non-test code.
+- `SWIFT-STYLE-RUNTIME-003` — Report forced casts (`as!`) in non-test code.
+- `SWIFT-STYLE-RUNTIME-004` — Report forced try expressions (`try!`) in non-test code.
+- `SWIFT-STYLE-NUM-002` — Apply the same decimal integer-part grouping rule as Rust.
+- `SWIFT-STYLE-READ-002` — Apply the same 120-code-line function body limit as Rust.
 
-The governing Swift applicability map lives in `openwiki/specifications/swift-style-rule-applicability.md`.
-
+Swift rules use the Swift syntax tree. The checks include expressions inside string interpolations and exclude comment text and literal text.
 
 **How related Rust rules interact**
 
@@ -120,7 +121,7 @@ The governing Swift applicability map lives in `openwiki/specifications/swift-st
 ## Status
 
 The Rust checker supports syntax analysis, semantic validation, and automatic fixes.
-Swift checks are read-only.
+Swift `tune` groups decimal digits in numeric tokens. The other Swift rules report findings for review.
 In a pure SwiftPM project, vstyle finds the enclosing
 `Package.swift` and scans Swift files, including untracked sources. It respects
 Git ignore patterns and skips SwiftPM build output. Cargo package and feature
@@ -210,7 +211,7 @@ Put a rule ID after `// vstyle:off` on a separate line. Put `// vstyle:on`
 with the same ID after the exception. An open exception extends to the end
 of the file. To exclude a function, put the opening directive before its
 attributes and the closing directive after its body. Each directive applies
-to the selected Rust rule. Use `vstyle coverage` for the active
+to the selected rule in either language. Use `vstyle coverage` for the active
 IDs. Existing selectors continue to work in the marked region.
 
 | Existing selector | Checks selected |
@@ -221,6 +222,7 @@ IDs. Existing selectors continue to work in the marked region.
 | `RUST-STYLE-IMPORT-003` | Named aliases (`IMPORT-014`) and anonymous trait imports (`IMPORT-015`) |
 | `RUST-STYLE-IMPORT-004` | Callable imports and the conflicting-import diagnostics now reported by `IMPORT-009` |
 | `RUST-STYLE-IMPL-003` | Implementation contiguity (`IMPL-004`) and trait order (`IMPL-005`) |
+| `SWIFT-STYLE-RUNTIME-001` | Force unwrap (`RUNTIME-002`), forced cast (`RUNTIME-003`), and forced try (`RUNTIME-004`) |
 
 ```rust
 // vstyle:off RUST-STYLE-READ-002
@@ -259,6 +261,9 @@ vstyle curate --language rust --workspace
 
 # Check Swift style without changing files.
 vstyle curate --language swift --workspace
+
+# Group Swift numeric literals and report remaining findings.
+vstyle tune --language swift --workspace
 
 # Apply supported Rust fixes, then fail if violations remain.
 vstyle tune --language rust --workspace --strict

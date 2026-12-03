@@ -1,361 +1,228 @@
-use std::{fs, path::Path, sync::LazyLock};
+use std::{fs, iter, path::Path};
 
 use color_eyre::{Result, eyre};
-use regex::Regex;
+use tree_sitter::{Node, Parser};
+use tree_sitter_swift::LANGUAGE;
 
-use crate::style::shared::Violation;
-
-static SYMBOL_IMPORT_RE: LazyLock<Regex> = LazyLock::new(|| {
-	Regex::new(
-		r"^\s*(?:@testable\s+)?import\s+(?:class|struct|enum|protocol|func|var|let|typealias)\s+",
-	)
-	.expect("Compile Swift symbol import regex.")
-});
-static PURE_TYPEALIAS_RE: LazyLock<Regex> = LazyLock::new(|| {
-	Regex::new(
-		r"^\s*(?:(?:open|public|package|internal|fileprivate|private)\s+)?typealias\s+[A-Za-z_][A-Za-z0-9_]*\s*=\s*[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*\s*$",
-	)
-	.expect("Compile Swift pure typealias regex.")
-});
-static TRY_FORCE_RE: LazyLock<Regex> =
-	LazyLock::new(|| Regex::new(r"\btry!").expect("Compile Swift try-force regex."));
-static DECIMAL_INTEGER_RE: LazyLock<Regex> = LazyLock::new(|| {
-	Regex::new(r"\b[0-9][0-9_]*\b").expect("Compile Swift decimal integer regex.")
-});
-static FUNC_RE: LazyLock<Regex> =
-	LazyLock::new(|| Regex::new(r"\bfunc\b").expect("Compile Swift function regex."));
-
-#[derive(Clone, Copy, Debug, Default)]
-struct MaskState {
-	block_comment_depth: usize,
-	in_string: bool,
-	in_multiline_string: bool,
-	escape: bool,
-}
-
-#[derive(Clone, Copy, Debug)]
-struct ActiveFunction {
-	start_line: usize,
-	brace_depth: i32,
-}
+use crate::style::{
+	ignore::IgnoreScopes,
+	shared::{self, Edit, FUNCTION_LINE_LIMIT, StyleLanguage, Violation},
+};
 
 pub(crate) fn collect_violations_from_file(path: &Path) -> Result<Vec<Violation>> {
 	let text = fs::read_to_string(path)
 		.map_err(|err| eyre::eyre!("Cannot read {}: {err}.", path.display()))?;
 
-	Ok(collect_violations_from_text(path, &text))
+	collect_violations_from_text(path, &text)
 }
 
-fn collect_violations_from_text(path: &Path, text: &str) -> Vec<Violation> {
-	let lines = text.lines().map(ToOwned::to_owned).collect::<Vec<_>>();
-	let masked_lines = mask_swift_code_lines(&lines);
+pub(crate) fn group_numeric_literals(path: &Path, text: &str) -> Result<(String, usize)> {
+	let (_, edits) = analyze_source(path, text)?;
+	let count = edits.len();
+	let mut rewritten = text.to_owned();
+
+	// Numeric tokens appear in source order and their ranges are disjoint.
+	for edit in edits.into_iter().rev() {
+		rewritten.replace_range(edit.start..edit.end, &edit.replacement);
+	}
+
+	Ok((rewritten, count))
+}
+
+fn collect_violations_from_text(path: &Path, text: &str) -> Result<Vec<Violation>> {
+	Ok(analyze_source(path, text)?.0)
+}
+
+fn analyze_source(path: &Path, text: &str) -> Result<(Vec<Violation>, Vec<Edit>)> {
+	let mut edits = Vec::new();
+	let mut parser = Parser::new();
+
+	parser.set_language(&LANGUAGE.into())?;
+
+	let tree =
+		parser.parse(text, None).ok_or_else(|| eyre::eyre!("Cannot parse {}.", path.display()))?;
+	let production = !is_swift_test_file(path);
 	let mut violations = Vec::new();
+	let mut comments = Vec::new();
 
-	check_file_layout(path, &mut violations);
-	check_symbol_imports(path, &masked_lines, &mut violations);
-	check_pure_typealiases(path, &masked_lines, &mut violations);
-	check_runtime_force_operators(path, &masked_lines, &mut violations);
-	check_decimal_integer_grouping(path, &masked_lines, &mut violations);
-	check_function_length(path, &masked_lines, &mut violations);
+	shared::check_flat_module_file(path, StyleLanguage::Swift, &mut violations);
 
-	violations
-}
+	for node in nodes(tree.root_node()) {
+		let line = node.start_position().row + 1;
+		let source = &text[node.byte_range()];
+		let (rule, message) = match node.kind() {
+			"comment" if source.starts_with("// vstyle:") => {
+				if text[..node.start_byte()]
+					.rsplit('\n')
+					.next()
+					.is_some_and(|prefix| prefix.trim().is_empty())
+				{
+					comments.push((line, source.to_owned()));
+				}
 
-fn check_file_layout(path: &Path, violations: &mut Vec<Violation>) {
-	if path.file_name().is_some_and(|name| name == "mod.swift") {
-		push_violation(
-			violations,
-			path,
-			1,
-			"SWIFT-STYLE-FILE-001",
-			"Do not use mod.swift. Use flat Swift entry files instead.",
-		);
-	}
-}
-
-fn check_symbol_imports(path: &Path, masked_lines: &[String], violations: &mut Vec<Violation>) {
-	for (idx, line) in masked_lines.iter().enumerate() {
-		if SYMBOL_IMPORT_RE.is_match(line) {
-			push_violation(
-				violations,
-				path,
-				idx + 1,
-				"SWIFT-STYLE-IMPORT-004",
-				"Do not import individual Swift symbols; import modules instead.",
-			);
-		}
-	}
-}
-
-fn check_pure_typealiases(path: &Path, masked_lines: &[String], violations: &mut Vec<Violation>) {
-	for (idx, line) in masked_lines.iter().enumerate() {
-		if PURE_TYPEALIAS_RE.is_match(line) {
-			push_violation(
-				violations,
-				path,
-				idx + 1,
+				continue;
+			},
+			"import_declaration"
+				if node.children(&mut node.walk()).any(|part| {
+					matches!(
+						part.kind(),
+						"class"
+							| "struct"
+							| "enum"
+							| "protocol"
+							| "func"
+							| "var"
+							| "let"
+							| "typealias"
+					)
+				}) =>
+				("SWIFT-STYLE-IMPORT-004", "Import Swift modules instead of individual symbols."),
+			"typealias_declaration" if pure_typealias(node) => (
 				"SWIFT-STYLE-TYPE-001",
 				"Do not add typealias declarations that are only pure renames.",
-			);
-		}
-	}
-}
+			),
+			"postfix_expression"
+				if production
+					&& node.child_by_field_name("operation").is_some_and(|op| {
+						op.kind() == "bang"
+							&& node
+								.child_by_field_name("target")
+								.is_some_and(|target| target.end_byte() == op.start_byte())
+					}) =>
+				("SWIFT-STYLE-RUNTIME-002", "Avoid force unwraps in non-test Swift code."),
+			"as_operator" if production && source == "as!" =>
+				("SWIFT-STYLE-RUNTIME-003", "Avoid forced casts in non-test Swift code."),
+			"try_operator" if production && source == "try!" =>
+				("SWIFT-STYLE-RUNTIME-004", "Avoid forced try in non-test Swift code."),
+			"integer_literal" | "real_literal" => {
+				let Some(digits) = shared::ungrouped_decimal_digits(source) else { continue };
 
-fn check_runtime_force_operators(
-	path: &Path,
-	masked_lines: &[String],
-	violations: &mut Vec<Violation>,
-) {
-	if is_swift_test_file(path) {
-		return;
-	}
+				if is_version_component(node, text) {
+					continue;
+				}
 
-	for (idx, line) in masked_lines.iter().enumerate() {
-		if TRY_FORCE_RE.is_match(line) || has_force_operator(line) {
-			push_violation(
-				violations,
-				path,
-				idx + 1,
-				"SWIFT-STYLE-RUNTIME-001",
-				"Do not use force unwraps, force casts, or try! in non-test Swift code.",
-			);
-		}
-	}
-}
+				let rule = "SWIFT-STYLE-NUM-002";
 
-fn check_decimal_integer_grouping(
-	path: &Path,
-	masked_lines: &[String],
-	violations: &mut Vec<Violation>,
-) {
-	for (idx, line) in masked_lines.iter().enumerate() {
-		if DECIMAL_INTEGER_RE.find_iter(line).any(|found| {
-			let number = found.as_str();
+				edits.push(Edit {
+					start: node.start_byte(),
+					end: node.start_byte() + digits.len(),
+					replacement: shared::add_numeric_grouping(digits),
+					rule,
+				});
 
-			number.len() > 3 && !number.contains('_') && !number.starts_with('0')
-		}) {
-			push_violation(
-				violations,
-				path,
-				idx + 1,
-				"SWIFT-STYLE-NUM-002",
-				"Integers with more than three digits must use underscore separators.",
-			);
-		}
-	}
-}
-
-fn check_function_length(path: &Path, masked_lines: &[String], violations: &mut Vec<Violation>) {
-	let mut pending_func_line = None;
-	let mut active_func: Option<ActiveFunction> = None;
-
-	for (idx, line) in masked_lines.iter().enumerate() {
-		if let Some(active) = active_func.as_mut() {
-			active.brace_depth += brace_delta(line);
-
-			if active.brace_depth <= 0 {
-				let length = idx.saturating_sub(active.start_line) + 1;
-
-				if length > 120 {
-					push_violation(
-						violations,
+				(rule, "Group decimal integer parts longer than three digits with underscores.")
+			},
+			"function_declaration" => {
+				if let Some(body) = node.child_by_field_name("body")
+					&& body.end_position().row - body.start_position().row >= FUNCTION_LINE_LIMIT
+				{
+					shared::check_body_line_count(
 						path,
-						active.start_line + 1,
-						"SWIFT-STYLE-READ-002",
-						&format!(
-							"Function body has {length} lines; keep functions at or under 120 lines."
-						),
+						line,
+						count_body_lines(body),
+						StyleLanguage::Swift,
+						&mut violations,
 					);
 				}
 
-				active_func = None;
-			}
+				continue;
+			},
+			_ => continue,
+		};
 
-			continue;
-		}
+		violations.push(Violation {
+			file: path.to_owned(),
+			line,
+			rule,
+			message: message.to_owned(),
+			fixable: rule == "SWIFT-STYLE-NUM-002",
+		});
+	}
 
-		if pending_func_line.is_none() && FUNC_RE.is_match(line) {
-			pending_func_line = Some(idx);
-		}
-		if pending_func_line.is_some()
-			&& let Some(open_brace) = line.find('{')
+	let ignores = IgnoreScopes::from_comments(comments.into_iter());
+
+	ignores.filter_violations(&mut violations);
+
+	if !ignores.is_empty() {
+		ignores.filter_edits(&mut edits, &mut violations, &shared::build_line_starts(text));
+	}
+
+	Ok((violations, edits))
+}
+
+fn is_version_component(node: Node<'_>, text: &str) -> bool {
+	iter::successors(node.parent(), |part| part.parent()).any(|part| match part.kind() {
+		"directive" | "availability_condition" => true,
+		"attribute" => text[part.byte_range()].split_once('(').is_some_and(|(name, _)| {
+			matches!(
+				name.trim(),
+				"@available" | "@backDeployed" | "@_backDeploy" | "@_originallyDefinedIn"
+			)
+		}),
+		_ => false,
+	})
+}
+
+fn pure_typealias(node: Node<'_>) -> bool {
+	let mut children = node.named_children(&mut node.walk()).collect::<Vec<_>>();
+
+	children.retain(|child| !child.is_extra());
+
+	let Some(target) = children.last() else { return false };
+
+	target.kind() == "user_type"
+		&& !children.iter().any(|child| child.kind() == "type_parameters")
+		&& target
+			.named_children(&mut target.walk())
+			.all(|child| child.is_extra() || child.kind() == "type_identifier")
+}
+
+fn count_body_lines(body: Node<'_>) -> usize {
+	let mut count = 0;
+	let mut next_row = body.start_position().row;
+
+	for token in nodes(body) {
+		if token.child_count() != 0
+			|| token.is_extra()
+			|| token.is_missing()
+			|| token.parent() == Some(body) && matches!(token.kind(), "{" | "}")
 		{
-			let delta = brace_delta(&line[open_brace..]);
-			let active = ActiveFunction { start_line: idx, brace_depth: delta };
+			continue;
+		}
 
-			if active.brace_depth <= 0 {
-				let length = 1_usize;
+		let start = token.start_position().row.max(next_row);
+		let end = token.end_position();
+		let after = end.row + usize::from(end.column != 0);
 
-				if length > 120 {
-					push_violation(
-						violations,
-						path,
-						active.start_line + 1,
-						"SWIFT-STYLE-READ-002",
-						&format!(
-							"Function body has {length} lines; keep functions at or under 120 lines."
-						),
-					);
+		count += after.saturating_sub(start);
+		next_row = after.max(next_row);
+	}
+
+	count
+}
+
+fn nodes(root: Node<'_>) -> impl Iterator<Item = Node<'_>> {
+	let mut cursor = root.walk();
+	let mut done = false;
+
+	iter::from_fn(move || {
+		if done {
+			return None;
+		}
+
+		let current = cursor.node();
+
+		if !cursor.goto_first_child() {
+			while !cursor.goto_next_sibling() {
+				if !cursor.goto_parent() {
+					done = true;
+
+					break;
 				}
-			} else {
-				active_func = Some(active);
 			}
-
-			pending_func_line = None;
-		}
-	}
-}
-
-fn mask_swift_code_lines(lines: &[String]) -> Vec<String> {
-	let mut state = MaskState::default();
-
-	lines.iter().map(|line| mask_swift_code_line(line, &mut state)).collect()
-}
-
-fn mask_swift_code_line(line: &str, state: &mut MaskState) -> String {
-	let chars = line.chars().collect::<Vec<_>>();
-	let mut masked = String::with_capacity(line.len());
-	let mut idx = 0_usize;
-
-	while idx < chars.len() {
-		let ch = chars[idx];
-		let next = chars.get(idx + 1).copied();
-		let third = chars.get(idx + 2).copied();
-
-		if state.block_comment_depth > 0 {
-			if ch == '/' && next == Some('*') {
-				state.block_comment_depth += 1;
-
-				masked.push(' ');
-				masked.push(' ');
-
-				idx += 2;
-
-				continue;
-			}
-			if ch == '*' && next == Some('/') {
-				state.block_comment_depth = state.block_comment_depth.saturating_sub(1);
-
-				masked.push(' ');
-				masked.push(' ');
-
-				idx += 2;
-
-				continue;
-			}
-
-			masked.push(' ');
-
-			idx += 1;
-
-			continue;
-		}
-		if state.in_multiline_string {
-			if ch == '"' && next == Some('"') && third == Some('"') {
-				state.in_multiline_string = false;
-
-				masked.push(' ');
-				masked.push(' ');
-				masked.push(' ');
-
-				idx += 3;
-
-				continue;
-			}
-
-			masked.push(' ');
-
-			idx += 1;
-
-			continue;
-		}
-		if state.in_string {
-			if state.escape {
-				state.escape = false;
-			} else if ch == '\\' {
-				state.escape = true;
-			} else if ch == '"' {
-				state.in_string = false;
-			}
-
-			masked.push(' ');
-
-			idx += 1;
-
-			continue;
-		}
-		if ch == '/' && next == Some('/') {
-			break;
-		}
-		if ch == '/' && next == Some('*') {
-			state.block_comment_depth += 1;
-
-			masked.push(' ');
-			masked.push(' ');
-
-			idx += 2;
-
-			continue;
-		}
-		if ch == '"' && next == Some('"') && third == Some('"') {
-			state.in_multiline_string = true;
-
-			masked.push(' ');
-			masked.push(' ');
-			masked.push(' ');
-
-			idx += 3;
-
-			continue;
-		}
-		if ch == '"' {
-			state.in_string = true;
-
-			masked.push(' ');
-
-			idx += 1;
-
-			continue;
 		}
 
-		masked.push(ch);
-
-		idx += 1;
-	}
-
-	masked
-}
-
-fn has_force_operator(line: &str) -> bool {
-	let chars = line.chars().collect::<Vec<_>>();
-
-	for (idx, ch) in chars.iter().enumerate() {
-		if *ch != '!' {
-			continue;
-		}
-		if chars.get(idx + 1).is_some_and(|next| *next == '=') {
-			continue;
-		}
-
-		// Postfix unwraps are adjacent to the expression. Looking past whitespace
-		// mistakes prefix negation after `guard`, `if`, or `return` for an unwrap.
-		let previous = idx.checked_sub(1).and_then(|previous| chars.get(previous));
-
-		if previous.is_some_and(|prev| {
-			prev.is_alphanumeric() || matches!(prev, '_' | '`' | ')' | ']' | '}')
-		}) {
-			return true;
-		}
-	}
-
-	false
-}
-
-fn brace_delta(line: &str) -> i32 {
-	line.chars().fold(0_i32, |acc, ch| match ch {
-		'{' => acc + 1,
-		'}' => acc - 1,
-		_ => acc,
+		Some(current)
 	})
 }
 
@@ -368,28 +235,13 @@ fn is_swift_test_file(path: &Path) -> bool {
 		|| file_name.ends_with("Test.swift")
 }
 
-fn push_violation(
-	violations: &mut Vec<Violation>,
-	path: &Path,
-	line: usize,
-	rule: &'static str,
-	message: &str,
-) {
-	violations.push(Violation {
-		file: path.to_path_buf(),
-		line,
-		rule,
-		message: message.to_owned(),
-		fixable: false,
-	});
-}
-
 #[cfg(test)]
 mod tests {
 	use std::{collections::BTreeSet, path::Path};
 
 	fn rules_for(path: &Path, text: &str) -> BTreeSet<&'static str> {
 		super::collect_violations_from_text(path, text)
+			.expect("Parse Swift source.")
 			.into_iter()
 			.map(|violation| violation.rule)
 			.collect()
@@ -414,7 +266,8 @@ func load() {
 		assert!(rules.contains("SWIFT-STYLE-FILE-001"));
 		assert!(rules.contains("SWIFT-STYLE-IMPORT-004"));
 		assert!(rules.contains("SWIFT-STYLE-TYPE-001"));
-		assert!(rules.contains("SWIFT-STYLE-RUNTIME-001"));
+		assert!(rules.contains("SWIFT-STYLE-RUNTIME-002"));
+		assert!(rules.contains("SWIFT-STYLE-RUNTIME-004"));
 		assert!(rules.contains("SWIFT-STYLE-NUM-002"));
 	}
 
@@ -431,13 +284,10 @@ func testExample() {
 "#,
 		);
 
-		assert!(!rules.contains("SWIFT-STYLE-RUNTIME-001"));
+		assert!(rules.iter().all(|rule| !rule.contains("RUNTIME")));
 
 		for path in ["Tests/Support.swift", "tests/Support.swift"] {
-			assert!(
-				!rules_for(Path::new(path), "func make() { let value = missing! }")
-					.contains("SWIFT-STYLE-RUNTIME-001")
-			);
+			assert!(rules_for(Path::new(path), "func make() { let value = missing! }").is_empty());
 		}
 	}
 
@@ -451,31 +301,87 @@ func testExample() {
 			"let ready = !failed",
 			"let ready = try !check()",
 		] {
-			assert!(
-				!rules_for(Path::new("Sources/App/Logic.swift"), line)
-					.contains("SWIFT-STYLE-RUNTIME-001"),
+			assert!(rules_for(Path::new("Sources/App/Logic.swift"), line).is_empty(), "{line}");
+		}
+	}
+
+	#[test]
+	fn postfix_unwraps_and_forced_keywords_remain_reported() {
+		for (line, rule) in [
+			("let x = value!", "SWIFT-STYLE-RUNTIME-002"),
+			("let x = get()!", "SWIFT-STYLE-RUNTIME-002"),
+			("let x = items[0]!", "SWIFT-STYLE-RUNTIME-002"),
+			("let x = café!", "SWIFT-STYLE-RUNTIME-002"),
+			("let x = `default`!", "SWIFT-STYLE-RUNTIME-002"),
+			("let x = value as! Kind", "SWIFT-STYLE-RUNTIME-003"),
+			("let x = try! get()", "SWIFT-STYLE-RUNTIME-004"),
+		] {
+			assert_eq!(
+				rules_for(Path::new("Sources/App/Logic.swift"), line),
+				BTreeSet::from([rule]),
 				"{line}"
 			);
 		}
 	}
 
 	#[test]
-	fn postfix_unwraps_and_forced_keywords_remain_reported() {
-		for line in [
-			"let x = value!",
-			"let x = get()!",
-			"let x = items[0]!",
-			"let x = café!",
-			"let x = `default`!",
-			"let x = value as! Kind",
-			"let x = try! get()",
-		] {
-			assert!(
-				rules_for(Path::new("Sources/App/Logic.swift"), line)
-					.contains("SWIFT-STYLE-RUNTIME-001"),
-				"{line}"
-			);
-		}
+	fn swift_syntax_separates_literals_declarations_and_expressions() {
+		let source = r###"public import struct Foundation.UUID
+import Foundation
+typealias Plain =
+    Foundation.UUID
+typealias Generic = List<String>
+var reference: Widget!
+let text = #"example " unwrap! try! 12345 \#(reference!) "#
+let small = 1.12345 + 1e12345 + 0x12345
+let large = 0...12345
+// vstyle:off SWIFT-STYLE-RUNTIME-003
+let cast = value as! Kind
+let attempt = try! read()
+// vstyle:on SWIFT-STYLE-RUNTIME-003
+// vstyle:off SWIFT-STYLE-RUNTIME-001
+let hidden = (try! read() as! Kind)!
+// vstyle:on SWIFT-STYLE-RUNTIME-001
+let visible = (try! read() as! Kind)!
+"###;
+		let violations = super::collect_violations_from_text(Path::new("Source.swift"), source)
+			.expect("Parse Swift.");
+		let hits: BTreeSet<_> = violations.into_iter().map(|v| (v.line, v.rule)).collect();
+
+		assert_eq!(
+			hits,
+			BTreeSet::from([
+				(1, "SWIFT-STYLE-IMPORT-004"),
+				(3, "SWIFT-STYLE-TYPE-001"),
+				(7, "SWIFT-STYLE-RUNTIME-002"),
+				(9, "SWIFT-STYLE-NUM-002"),
+				(12, "SWIFT-STYLE-RUNTIME-004"),
+				(17, "SWIFT-STYLE-RUNTIME-002"),
+				(17, "SWIFT-STYLE-RUNTIME-003"),
+				(17, "SWIFT-STYLE-RUNTIME-004"),
+			])
+		);
+	}
+
+	#[test]
+	fn swift_body_counts_skip_comments_and_protocol_signatures() {
+		let code = "work()\n".repeat(120);
+		let comments = "\n/* outer /* nested */ comment */\n".repeat(125);
+		let source = format!(
+			"protocol P {{ func declaration() }}\nstruct S {{\n{comments}}}\nfunc atLimit() {{\n{comments}{code}}}\nfunc outer() {{\nfunc inner() {{\n{code}work()\n}}\n}}\n"
+		);
+		let found = super::collect_violations_from_text(Path::new("Bodies.swift"), &source)
+			.expect("Parse Swift.");
+		let long: Vec<_> = found.iter().filter(|v| v.rule == "SWIFT-STYLE-READ-002").collect();
+
+		assert_eq!(long.len(), 2, "{long:?}");
+		assert!(long[1].message.contains("121 code lines"));
+		assert!(long[0].line < long[1].line);
+
+		let literal =
+			format!("func literal() {{\nlet text = \"\"\"\n{}\n\"\"\"\n}}", "\n".repeat(120));
+
+		assert!(rules_for(Path::new("Bodies.swift"), &literal).contains("SWIFT-STYLE-READ-002"));
 	}
 
 	#[test]
@@ -485,5 +391,28 @@ func testExample() {
 		let rules = rules_for(Path::new("Sources/App/Long.swift"), &text);
 
 		assert!(rules.contains("SWIFT-STYLE-READ-002"));
+	}
+}
+#[cfg(test)]
+mod scoped_exceptions {
+	use std::path::Path;
+
+	#[test]
+	fn only_standalone_comments_change_the_active_rule() {
+		let source = r#"let example = """
+// vstyle:off SWIFT-STYLE-NUM-002
+"""
+let first = 12345
+// vstyle:off SWIFT-STYLE-NUM-002
+let kept = 12345
+// vstyle:on SWIFT-STYLE-NUM-002
+let last = 12345
+"#;
+		let found = super::collect_violations_from_text(Path::new("Example.swift"), source)
+			.expect("Parse Swift source.");
+		let lines: Vec<_> =
+			found.iter().filter(|v| v.rule == "SWIFT-STYLE-NUM-002").map(|v| v.line).collect();
+
+		assert_eq!(lines, [4, 8]);
 	}
 }
