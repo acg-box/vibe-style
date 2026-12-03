@@ -74,6 +74,22 @@ EOF
 	} > "$root/src/child.rs"
 }
 
+write_call_fixture() {
+	local root="$1" i
+	mkdir -p "$root/src"
+	git -C "$root" init --quiet
+	printf '[package]\nname = "repeated-calls"\nversion = "0.1.0"\nedition = "2021"\n' > "$root/Cargo.toml"
+	{
+		# Keep this a successful scan while exercising the qualified-call planner.
+		printf '// vstyle:off RUST-STYLE-IMPORT-004\n'
+		for ((i = 0; i < 500; i++)); do
+			if ((i % 50 == 0)); then printf 'pub fn batch_%d() {\n' "$i"; fi
+			printf '	std::hint::black_box(1);\n'
+			if ((i % 50 == 49)); then printf '}\n'; fi
+		done
+	} > "$root/src/lib.rs"
+}
+
 summary_file="${log_dir}/summary.txt"
 {
 	benchmark_header
@@ -85,6 +101,9 @@ summary_file="${log_dir}/summary.txt"
 		write_scaling_fixture "$scaling_root" "$kind"
 		benchmark_measure "$scaling_root" "${kind}_256" "$binary_path" curate --language rust --workspace
 	done
+	call_root="${fixture_root}/repeated-calls"
+	write_call_fixture "$call_root"
+	benchmark_measure "$call_root" calls_500 "$binary_path" curate --language rust --workspace
 	for count in 32 128; do
 		import_root="${fixture_root}/imports-${count}"
 		write_import_fixture "$import_root" "$count"

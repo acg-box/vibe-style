@@ -143,7 +143,7 @@ fn pub_use_spacing_preserves_visibility_boundaries() {
 		assert!(
 			!violations
 				.iter()
-				.any(|v| { matches!(v.rule, "RUST-STYLE-IMPORT-002" | "RUST-STYLE-MOD-002") })
+				.any(|v| { matches!(v.rule, "RUST-STYLE-IMPORT-002" | "RUST-STYLE-SPACE-005") })
 		);
 
 		fixes::apply_edits(&mut rewritten, edits).expect("apply edits");
@@ -192,11 +192,11 @@ pub use add_note::{AddNoteRequest, AddNoteResponse};
 	let (violations, edits) = rules::collect_violations(&ctx, true);
 
 	assert!(violations.iter().any(|v| {
-		v.rule == "RUST-STYLE-IMPORT-002"
+		v.rule == "RUST-STYLE-IMPORT-013"
 			&& v.fixable
 			&& v.message == "Prefer converging local module re-exports into `pub use self::{...};`."
 	}));
-	assert!(edits.iter().any(|edit| edit.rule == "RUST-STYLE-IMPORT-002"));
+	assert!(edits.iter().any(|edit| edit.rule == "RUST-STYLE-IMPORT-013"));
 
 	let mut rewritten = original.to_owned();
 	let applied = fixes::apply_edits(&mut rewritten, edits).expect("apply edits");
@@ -232,11 +232,11 @@ pub(super) use text::{merge_matched_fields, tokenize_query};
 	let (violations, edits) = rules::collect_violations(&ctx, true);
 
 	assert!(violations.iter().any(|v| {
-		v.rule == "RUST-STYLE-IMPORT-002"
+		v.rule == "RUST-STYLE-IMPORT-013"
 			&& v.fixable
 			&& v.message == "Prefer converging local module re-exports into `pub use self::{...};`."
 	}));
-	assert!(edits.iter().any(|edit| edit.rule == "RUST-STYLE-IMPORT-002"));
+	assert!(edits.iter().any(|edit| edit.rule == "RUST-STYLE-IMPORT-013"));
 
 	let mut rewritten = original.to_owned();
 	let applied = fixes::apply_edits(&mut rewritten, edits).expect("apply edits");
@@ -424,19 +424,23 @@ fn import_group_reorder_still_applies_in_fallback_mode_with_import009_present() 
 }
 
 #[test]
-fn import002_fix_normalizes_mixed_self_child_use_tree_with_aliases() {
+fn import013_fix_normalizes_mixed_self_child_use_tree_with_aliases() {
 	let original = r#"
 	use crate::{grpc, grpc::{ReferralCode as ProtoReferralCode, gateway_service_server::GatewayService as GrpcGatewayService}};
 	"#;
 	let ctx = shared::read_file_context_from_text(
-		Path::new("import002_mixed_self_child_with_aliases.rs"),
+		Path::new("import013_mixed_self_child_with_aliases.rs"),
 		original.to_owned(),
 	)
 	.expect("context")
 	.expect("has ctx");
 	let (_violations, edits) = rules::collect_violations(&ctx, true);
 	let mut rewritten = original.to_owned();
-	let _applied = fixes::apply_edits(&mut rewritten, edits).expect("apply edits");
+	let _applied = fixes::apply_edits(
+		&mut rewritten,
+		edits.into_iter().filter(|e| e.rule == "RUST-STYLE-IMPORT-013").collect(),
+	)
+	.expect("apply edits");
 
 	assert!(rewritten.contains(
 			"use crate::{grpc::{ReferralCode as ProtoReferralCode, gateway_service_server::GatewayService as GrpcGatewayService}};"
@@ -445,19 +449,23 @@ fn import002_fix_normalizes_mixed_self_child_use_tree_with_aliases() {
 }
 
 #[test]
-fn import002_fix_drops_unused_self_from_nested_use_group() {
+fn import013_fix_drops_unused_self_from_nested_use_group() {
 	let original = r#"
 use crate::{grpc::{self, ReferralCode as ProtoReferralCode, VerifyMailCodeRequest}};
 "#;
 	let ctx = shared::read_file_context_from_text(
-		Path::new("import002_drop_unused_self_in_nested_group.rs"),
+		Path::new("import013_drop_unused_self_in_nested_group.rs"),
 		original.to_owned(),
 	)
 	.expect("context")
 	.expect("has ctx");
 	let (_violations, edits) = rules::collect_violations(&ctx, true);
 	let mut rewritten = original.to_owned();
-	let _applied = fixes::apply_edits(&mut rewritten, edits).expect("apply edits");
+	let _applied = fixes::apply_edits(
+		&mut rewritten,
+		edits.into_iter().filter(|e| e.rule == "RUST-STYLE-IMPORT-013").collect(),
+	)
+	.expect("apply edits");
 
 	assert!(rewritten.contains(
 		"use crate::{grpc::{ReferralCode as ProtoReferralCode, VerifyMailCodeRequest}};"
@@ -552,4 +560,20 @@ fn import_normalization_and_group_order_converge() {
 		engine::apply_fix_passes(path, &rewritten, true).expect("Repeat fixes.");
 
 	assert_eq!(rewritten, repeated);
+}
+
+#[test]
+fn structural_import_exceptions_preserve_legacy_scope() {
+	for rule in ["RUST-STYLE-IMPORT-013", "RUST-STYLE-IMPORT-002"] {
+		let source = format!(
+			"// vstyle:off {rule}\nuse crate::a::{{b, b::C}};\n// vstyle:on {rule}\nfn f(_: b::C) {{}}\n"
+		);
+		let ctx = shared::read_file_context_from_text(Path::new("ignored_import_tree.rs"), source)
+			.expect("Parse source.")
+			.expect("Read Rust source.");
+		let (findings, edits) = rules::collect_violations(&ctx, true);
+
+		assert!(!findings.iter().any(|v| v.rule == "RUST-STYLE-IMPORT-013"));
+		assert!(!edits.iter().any(|e| e.rule == "RUST-STYLE-IMPORT-013"));
+	}
 }

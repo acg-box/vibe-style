@@ -1,6 +1,6 @@
 ---
 name: vstyle
-description: Run vibe-style checks for Rust or Swift, apply requested Rust fixes, and troubleshoot vstyle diagnostics. Use when the user names vstyle or cargo-vstyle, or when the repository uses vibe-style for the requested style check.
+description: Run vibe-style checks for Rust or Swift, apply requested fixes, and troubleshoot vstyle diagnostics. Use when the user names vstyle or cargo-vstyle, or when the repository uses vibe-style for the requested style check.
 ---
 
 # Vstyle
@@ -29,7 +29,7 @@ paths are unsupported. Use `vstyle coverage` to list implemented rule IDs.
   Repeat `-p` to select multiple packages. Each source belongs to its most
   specific workspace member. Match feature flags to the build you want to
   validate. Untracked sources are included when Git ignore rules permit them.
-- **Swift.** Checks are read-only. In a pure SwiftPM project, run from the
+- **Swift.** Use `curate` to check sources. A requested `tune` can group decimal digits. In a pure SwiftPM project, run from the
   directory containing `Package.swift` or a subdirectory. Use the default scope
   or `--workspace` and omit Cargo package and feature flags. The scan respects
   Git ignore patterns even outside a Git repository and skips SwiftPM build output.
@@ -41,11 +41,17 @@ path and `vstyle --version`. Pure SwiftPM discovery is available in vibe-style 0
 If a current vibe-style checkout is available, run its built `vstyle` by absolute
 path **from the Swift project**. Preserve the project's manifests.
 
-## Apply requested Rust fixes
+A checkout with scoped exceptions accepts standalone `// vstyle:off RULE-ID`
+and `// vstyle:on RULE-ID` lines in Rust and Swift sources. Use the exact rule
+ID from `vstyle coverage`. The README lists the older selectors and the rules they cover. Place the markers around the smallest region that needs the exception.
+
+## Apply requested fixes
 
 Inspect `git status --short` before a fix. Choose a scope that preserves unrelated
 work. For example, run `vstyle tune --language rust -p api --strict` to fix one
 package. Use the same package and feature flags as the intended build.
+
+For Swift, run `vstyle tune --language swift --workspace` to group numeric literals. Scoped exceptions apply to each edit.
 
 A completed `tune` run can exit successfully with violations that require manual
 edits. Use `--strict` or a matching read-only `curate` to verify the result.

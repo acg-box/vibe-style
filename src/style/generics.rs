@@ -1,6 +1,10 @@
 use ra_ap_syntax::{
-	AstNode,
-	ast::{self, GenericArg, GenericArgList, HasGenericArgs, LetStmt, PathSegment, TypeAnchor},
+	AstNode, SyntaxKind,
+	ast::{
+		self, Fn, GenericArg, GenericArgList, GenericParam, GenericParamList, HasAttrs,
+		HasGenericArgs, HasGenericParams, HasName, HasTypeBounds, LetStmt, PathSegment, TypeAnchor,
+		TypeParam,
+	},
 };
 
 use crate::style::{
@@ -17,6 +21,49 @@ const CANONICAL_MESSAGE: &str = "Canonicalize turbofish path to `Type::<Args>::A
 struct ExplicitTypeInfo {
 	name: String,
 	generics: Vec<String>,
+}
+
+pub(crate) fn check_inline_trait_bounds(
+	ctx: &FileContext,
+	violations: &mut Vec<Violation>,
+	edits: &mut Vec<Edit>,
+	emit_edits: bool,
+) {
+	for list in ctx.source_file.syntax().descendants().filter_map(GenericParamList::cast) {
+		let params: Vec<_> = list
+			.generic_params()
+			.filter_map(|param| match param {
+				GenericParam::TypeParam(param) if param.type_bound_list().is_some() => Some(param),
+				_ => None,
+			})
+			.collect();
+
+		if params.is_empty() {
+			continue;
+		}
+
+		let edit = function_bounds_edit(ctx, &list, &params);
+
+		for param in params {
+			let line = shared::line_from_offset(
+				&ctx.line_starts,
+				usize::from(param.syntax().text_range().start()),
+			);
+
+			shared::push_violation(
+				violations,
+				ctx,
+				line,
+				"RUST-STYLE-GENERICS-001",
+				"Move inline type parameter bounds to the where clause.",
+				edit.is_some(),
+			);
+		}
+
+		if emit_edits && let Some(edit) = edit {
+			edits.push(edit);
+		}
+	}
 }
 
 pub(crate) fn check_unnecessary_turbofish(
@@ -134,6 +181,63 @@ pub(crate) fn check_turbofish_canonicalization(
 			}
 		}
 	}
+}
+
+fn function_bounds_edit(
+	ctx: &FileContext,
+	list: &GenericParamList,
+	params: &[TypeParam],
+) -> Option<Edit> {
+	let function = Fn::cast(list.syntax().parent()?)?;
+	let clause = function.where_clause();
+	let end = if let Some(clause) = &clause {
+		clause.where_token()?.text_range().end()
+	} else if let Some(body) = function.body() {
+		body.syntax().text_range().start()
+	} else {
+		function.semicolon_token()?.text_range().start()
+	};
+	let start = usize::from(list.syntax().text_range().start());
+	let end = usize::from(end);
+	let mut header = ctx.text.get(start..end)?.to_owned();
+	let mut bounds = Vec::new();
+
+	for param in params.iter().rev() {
+		if param.attrs().next().is_some()
+			|| param
+				.syntax()
+				.descendants_with_tokens()
+				.any(|part| part.kind() == SyntaxKind::COMMENT)
+		{
+			return None;
+		}
+
+		let name = param.name()?;
+		let list = param.type_bound_list()?;
+		let first = usize::from(name.syntax().text_range().end());
+		let last = usize::from(list.syntax().text_range().end());
+
+		header.replace_range((first - start)..(last - start), "");
+		bounds.push(format!("{}: {}", name.text(), list.syntax().text()));
+	}
+
+	bounds.reverse();
+
+	if clause.is_some() {
+		header.push(' ');
+		header.push_str(&bounds.join(", "));
+		header.push(',');
+	} else {
+		if !header.ends_with(char::is_whitespace) {
+			header.push(' ');
+		}
+
+		header.push_str("where ");
+		header.push_str(&bounds.join(", "));
+		header.push(' ');
+	}
+
+	Some(Edit { start, end, replacement: header, rule: "RUST-STYLE-GENERICS-001" })
 }
 
 fn push_unnecessary_turbofish_violation(

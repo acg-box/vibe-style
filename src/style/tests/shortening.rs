@@ -34,7 +34,7 @@ fn decode<T: serde::Deserialize<'static>>() {}
 
 	assert!(rewritten.contains("use serde::{Deserialize};"), "{rewritten}");
 	assert!(!rewritten.contains("Deserialize as _"));
-	assert!(rewritten.contains("fn decode<T: Deserialize<'static>>() {}"));
+	assert!(rewritten.contains("fn decode<T>() where T: Deserialize<'static> {}"), "{rewritten}");
 }
 
 #[test]
@@ -1181,4 +1181,17 @@ fn import_shortening_keeps_shared_guarded_type_paths_consistent() {
 	}
 
 	fs::remove_dir_all(root).expect("Remove fixture.");
+}
+
+#[test]
+fn shortening_can_replace_the_last_import_in_a_run() {
+	let path = Path::new("popup.rs");
+	let input = "use crate::{ui_motion, ui_theme::{self, colors::Palette}};\nuse ui_theme::PADDING;\n\nfn padding() -> usize { PADDING }\n";
+	let (fixed, _, _, _) = engine::apply_fix_passes(path, input, true).expect("Fix imports.");
+
+	assert!(!fixed.contains("use ui_theme::PADDING;"), "{fixed}");
+
+	let (_, edits, _, _) = engine::apply_fix_passes(path, &fixed, true).expect("Repeat fixes.");
+
+	assert_eq!(edits, 0);
 }

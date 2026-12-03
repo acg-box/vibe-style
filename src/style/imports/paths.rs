@@ -1,8 +1,8 @@
 use std::{collections::HashSet, sync::OnceLock};
 
 use ra_ap_syntax::{
-	AstNode as _, SyntaxNode,
-	ast::{Attr, HasAttrs as _, Module, NameRef, Path, UseTree},
+	AstNode as _, Edition, SourceFile, SyntaxKind, SyntaxNode,
+	ast::{Attr, HasAttrs as _, Module, NameRef, Path, Use, UseTree, UseTreeList},
 };
 use regex::Regex;
 
@@ -250,11 +250,7 @@ pub(super) fn imported_self_full_paths_from_use_path(path: &str) -> HashSet<Stri
 }
 
 pub(super) fn syntax_is_inside_cfg_test_module(syntax: &SyntaxNode) -> bool {
-	syntax.ancestors().filter_map(Module::cast).any(|module| {
-		module
-			.attrs()
-			.any(|attr| attr.syntax().text().to_string().replace(' ', "").contains("cfg(test)"))
-	})
+	syntax.ancestors().filter_map(Module::cast).any(|module| syntax::is_test_only(module.attrs()))
 }
 
 pub(super) fn syntax_is_inside_cfg_guarded_scope(syntax: &SyntaxNode) -> bool {
@@ -290,10 +286,6 @@ pub(super) fn normalize_use_path_for_equivalence(path: &str) -> String {
 	normalized
 }
 
-pub(super) fn is_cfg_test_attrs(attrs: &[String]) -> bool {
-	attrs.iter().any(|attr| attr.replace(' ', "").contains("#[cfg(test)]"))
-}
-
 pub(super) fn extract_use_path_from_text(text: &str) -> Option<String> {
 	syntax::find_use_path_range(text)
 		.and_then(|(start, end)| text.get(start..end).map(|s| s.trim().to_owned()))
@@ -303,15 +295,6 @@ pub(super) fn extract_use_path(ctx: &FileContext, item: &TopItem) -> Option<Stri
 	item.use_path.clone().or_else(|| extract_use_path_from_text(&item.raw)).or_else(|| {
 		ctx.lines.get(item.line.saturating_sub(1)).and_then(|line| extract_use_path_from_text(line))
 	})
-}
-
-pub(super) fn imported_symbols_from_use_path(path: &str) -> Vec<String> {
-	syntax::parse_use_bindings(path)
-		.unwrap_or_default()
-		.into_iter()
-		.filter_map(|binding| binding.name)
-		.map(|name| syntax::normalize_ident(&name).to_owned())
-		.collect()
 }
 
 pub(super) fn is_non_importable_root(root: &str) -> bool {
@@ -420,7 +403,7 @@ pub(super) fn import004_fix_plan(path: &str, symbol: &str) -> Option<(String, Op
 		return Some((format!("{prefix}::{imported_symbol}"), None));
 	}
 
-	braced_import_fix_plan(path, symbol)
+	braced_import_fix_plan(path, symbol).or_else(|| nested_binding_removal(path, symbol))
 }
 
 pub(super) fn split_top_level_csv(text: &str) -> Vec<String> {
@@ -525,6 +508,62 @@ pub(super) fn parse_single_level_nested_use_segment(segment: &str) -> Option<(&s
 	}
 
 	Some((head.trim(), inner))
+}
+
+pub(crate) fn imported_symbols_from_use_path(path: &str) -> Vec<String> {
+	syntax::parse_use_bindings(path)
+		.unwrap_or_default()
+		.into_iter()
+		.filter_map(|binding| binding.name)
+		.map(|name| syntax::normalize_ident(&name).to_owned())
+		.collect()
+}
+
+// Remove a deeply nested import leaf without rebuilding its sibling paths or aliases.
+fn nested_binding_removal(path: &str, symbol: &str) -> Option<(String, Option<String>)> {
+	let source = SourceFile::parse(&format!("use {path};"), Edition::CURRENT).tree();
+	let item = source.syntax().children().find_map(Use::cast)?;
+
+	if item.syntax().descendants_with_tokens().any(|node| node.kind() == SyntaxKind::COMMENT) {
+		return None;
+	}
+
+	let bindings = syntax::use_bindings(&item)?;
+	let mut matches = bindings.iter().filter(|binding| binding.name.as_deref() == Some(symbol));
+	let binding = matches.next()?;
+
+	if matches.next().is_some() || binding.alias.is_some() || binding.imports_self {
+		return None;
+	}
+
+	let mut leaf = item.syntax().descendants().filter_map(UseTree::cast).find(|tree| {
+		usize::from(tree.syntax().text_range().start()) == binding.start
+			&& tree.use_tree_list().is_none()
+	})?;
+	let full = binding.path.join("::");
+
+	loop {
+		let Some(list) = leaf.syntax().parent().and_then(UseTreeList::cast) else {
+			return Some((full, None));
+		};
+		let children: Vec<_> = list.use_trees().collect();
+		let index = children.iter().position(|child| child == &leaf)?;
+		let range = leaf.syntax().text_range();
+		let (start, end) = if let Some(next) = children.get(index + 1) {
+			(range.start(), next.syntax().text_range().start())
+		} else if index > 0 {
+			(children[index - 1].syntax().text_range().end(), range.end())
+		} else {
+			leaf = list.syntax().parent().and_then(UseTree::cast)?;
+
+			continue;
+		};
+		let mut kept = path.to_owned();
+
+		kept.replace_range((usize::from(start) - 4)..(usize::from(end) - 4), "");
+
+		return Some((full, Some(kept)));
+	}
 }
 
 fn top_level_brace_range(text: &str) -> Option<(usize, usize)> {

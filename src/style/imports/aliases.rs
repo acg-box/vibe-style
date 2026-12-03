@@ -4,15 +4,14 @@ use ra_ap_syntax::{
 	AstNode as _,
 	ast::{Module, Path, Use},
 };
-use regex::Regex;
 
 use crate::style::{
 	imports::{
-		TraitKeepAliveNormalizationState, UseItemAnalysis, paths, qualification, references, scopes,
+		TraitKeepAliveNormalizationState, UseItemAnalysis, groups, paths, qualification,
+		references, scopes,
 	},
 	shared::{self, Edit, FileContext, TopItem, TopKind, Violation},
-	syntax,
-	workspace::{self, WORKSPACE_IMPORT_ROOTS},
+	syntax, workspace,
 };
 
 pub(super) fn apply_import012_crate_keep_alive_rule(
@@ -58,32 +57,7 @@ pub(super) fn apply_import012_crate_keep_alive_rule(
 	}
 }
 
-pub(super) fn push_alias_violation_if_needed(
-	ctx: &FileContext,
-	violations: &mut Vec<Violation>,
-	item: &TopItem,
-	path: &str,
-) {
-	let Some(alias_caps) = Regex::new(r"\bas\s+([A-Za-z_][A-Za-z0-9_]*)\b")
-		.expect("Expected operation to succeed.")
-		.captures(path)
-	else {
-		return;
-	};
-
-	if alias_caps.get(1).map(|m| m.as_str()) != Some("_") {
-		shared::push_violation(
-			violations,
-			ctx,
-			item.line,
-			"RUST-STYLE-IMPORT-003",
-			"Import aliases are not allowed except `as _` keep-alive imports.",
-			false,
-		);
-	}
-}
-
-pub(super) fn apply_import003_trait_keep_alive_rule(
+pub(super) fn check_trait_import_binding(
 	ctx: &FileContext,
 	violations: &mut Vec<Violation>,
 	edits: &mut Vec<Edit>,
@@ -110,7 +84,7 @@ pub(super) fn apply_import003_trait_keep_alive_rule(
 			)
 		};
 
-		shared::push_violation(violations, ctx, item.line, "RUST-STYLE-IMPORT-003", &message, true);
+		shared::push_violation(violations, ctx, item.line, "RUST-STYLE-IMPORT-015", &message, true);
 	}
 
 	let has_import004_pressure = qualification::use_path_needs_import004_fix(ctx, path);
@@ -126,7 +100,7 @@ pub(super) fn apply_import003_trait_keep_alive_rule(
 		&& let Some(raw) = ctx.text.get(start..end)
 		&& let Some(rewritten) = paths::rewrite_use_item_with_path(raw, &rewritten_use_path)
 	{
-		edits.push(Edit { start, end, replacement: rewritten, rule: "RUST-STYLE-IMPORT-003" });
+		edits.push(Edit { start, end, replacement: rewritten, rule: "RUST-STYLE-IMPORT-015" });
 
 		return true;
 	}
@@ -134,7 +108,7 @@ pub(super) fn apply_import003_trait_keep_alive_rule(
 	false
 }
 
-pub(super) fn apply_import003_non_keep_alive_alias_rule(
+pub(super) fn check_named_aliases(
 	ctx: &FileContext,
 	violations: &mut Vec<Violation>,
 	edits: &mut Vec<Edit>,
@@ -163,7 +137,6 @@ pub(super) fn apply_import003_non_keep_alive_alias_rule(
 	let mut planned_ranges = Vec::<(usize, usize)>::new();
 	let mut fixable = !aliases.iter().any(|(alias, _)| {
 		scopes::symbol_referenced_by_child_module(ctx, alias)
-			|| references::symbol_has_bare_identifier_pattern(ctx, alias)
 			|| syntax::generic_parameter_names(ctx.source_file.syntax())
 				.any(|name| syntax::is_same_ident(&name, alias))
 	});
@@ -172,9 +145,39 @@ pub(super) fn apply_import003_non_keep_alive_alias_rule(
 		let referenced = references::symbol_is_referenced_outside_use(ctx, alias);
 
 		if referenced {
-			let candidates = collect_alias_reference_rewrites(ctx, alias, qualified_path);
+			let mut candidates = collect_alias_reference_rewrites(ctx, alias, qualified_path);
 
-			if candidates.is_empty() {
+			if references::symbol_has_bare_identifier_pattern(ctx, alias) {
+				let module = qualified_path
+					.strip_prefix("crate::")
+					.map(|path| path.split("::").map(str::to_owned).collect::<Vec<_>>());
+
+				if module
+					.as_ref()
+					.and_then(|segments| scopes::resolve_crate_module_scope(ctx, segments))
+					.is_none()
+				{
+					fixable = false;
+				} else {
+					// A module can only occur at the root of a path. A bare name in a value
+					// expression still refers to the local variable.
+					candidates.retain(|(start, _, _)| {
+						ctx.text[*start..]
+							.strip_prefix(alias)
+							.is_some_and(|tail| tail.trim_start().starts_with("::"))
+					});
+				}
+			}
+			if candidates.is_empty()
+				|| (references::symbol_has_bare_identifier_pattern(ctx, alias)
+					&& references::has_unrewritten_function_use(
+						ctx,
+						alias,
+						&candidates
+							.iter()
+							.map(|(start, end, _)| (*start, *end))
+							.collect::<Vec<_>>(),
+					)) {
 				fixable = false;
 			} else {
 				for (start, end, replacement) in candidates {
@@ -208,7 +211,7 @@ pub(super) fn apply_import003_non_keep_alive_alias_rule(
 			violations,
 			ctx,
 			item.line,
-			"RUST-STYLE-IMPORT-003",
+			"RUST-STYLE-IMPORT-014",
 			&message,
 			fixable,
 		);
@@ -224,13 +227,13 @@ pub(super) fn apply_import003_non_keep_alive_alias_rule(
 		ctx,
 		item,
 		rewritten_use_path.as_deref(),
-		"RUST-STYLE-IMPORT-003",
+		"RUST-STYLE-IMPORT-014",
 	) else {
 		return false;
 	};
 
 	for (start, end, replacement) in rewrites {
-		edits.push(Edit { start, end, replacement, rule: "RUST-STYLE-IMPORT-003" });
+		edits.push(Edit { start, end, replacement, rule: "RUST-STYLE-IMPORT-014" });
 	}
 
 	edits.push(use_edit);
@@ -261,17 +264,13 @@ fn import012_keep_alive_root(path: &str, local_module_roots: &HashSet<String>) -
 	}
 
 	let base = base.trim();
-	let normalized = syntax::normalize_ident(base);
 
 	if base.is_empty()
 		|| base.contains("::")
 		|| base.contains('{')
 		|| base.contains('}')
 		|| base.contains('*')
-		|| matches!(normalized, "std" | "core" | "alloc" | "crate" | "self" | "super")
-		|| local_module_roots.contains(normalized)
-		|| WORKSPACE_IMPORT_ROOTS.contains(normalized)
-		|| WORKSPACE_IMPORT_ROOTS.contains(&normalized.replace('-', "_"))
+		|| groups::use_origin(base, local_module_roots) != 1
 	{
 		return None;
 	}

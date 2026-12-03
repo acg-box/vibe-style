@@ -1,16 +1,17 @@
-use std::collections::HashSet;
+use std::{collections::HashSet, ops::Range};
 
 use ra_ap_syntax::{
-	AstNode as _, SyntaxKind, TextSize,
+	AstNode as _, Direction, SyntaxKind, TextSize, algo,
 	ast::{
-		Attr, CallExpr, HasName as _, IdentPat, MacroCall, Meta, Module, NameRef, Path, PathExpr,
-		PathPat, PathType, RecordExpr, RecordPat, StmtList, TupleStructPat, Use, UseTree,
+		Attr, CallExpr, Fn, HasModuleItem as _, HasName as _, IdentPat, MacroCall, Meta, Module,
+		NameRef, Param, Path, PathExpr, PathPat, PathType, RecordExpr, RecordExprField, RecordPat,
+		StmtList, TupleStructPat, Use, UseTree,
 	},
 };
 use regex::Regex;
 
 use crate::style::{
-	imports::{PathQualificationRequirement, TypePathCandidate, ValuePathCandidate, paths},
+	imports::{PathQualificationRequirement, TypePathCandidate, ValuePathCandidate, paths, scopes},
 	shared::FileContext,
 	syntax,
 };
@@ -115,9 +116,7 @@ pub(super) fn alias_is_shadowed_by_local_import(
 pub(super) fn symbol_has_bare_identifier_pattern(ctx: &FileContext, symbol: &str) -> bool {
 	// A bare pattern can resolve to an imported constant instead of declaring a binding.
 	// Keep its import until name resolution can distinguish those cases.
-	ctx.source_file.syntax().descendants().filter_map(IdentPat::cast).any(|pattern| {
-		pattern.name().is_some_and(|name| syntax::is_same_ident(name.text(), symbol))
-	})
+	ctx.names().patterns.contains(syntax::normalize_ident(symbol))
 }
 
 pub(super) fn qualified_associated_receiver_symbol_path(
@@ -619,55 +618,92 @@ pub(super) fn unqualified_value_paths_are_record_only(ctx: &FileContext, symbol:
 	saw_matching_path
 }
 
-pub(super) fn unqualified_function_call_ranges(
+pub(super) fn has_unrewritten_function_use(
 	ctx: &FileContext,
 	symbol: &str,
+	rewrites: &[(usize, usize)],
+) -> bool {
+	// Keep the binding for shorthand fields and opaque macro input. Only the
+	// macro expansion can tell whether a bare token there is a function value.
+	ctx.source_file.syntax().descendants().any(|node| {
+		if let Some(field) = RecordExprField::cast(node.clone()) {
+			return field.colon_token().is_none()
+				&& field.syntax().text().to_string().trim() == symbol;
+		}
+
+		let Some(tree) = MacroCall::cast(node).and_then(|call| call.token_tree()) else {
+			return false;
+		};
+
+		tree.syntax().descendants_with_tokens().filter_map(|part| part.into_token()).any(|token| {
+			if token.kind() != SyntaxKind::IDENT || !syntax::is_same_ident(token.text(), symbol) {
+				return false;
+			}
+
+			let previous =
+				token.prev_token().and_then(|prev| algo::skip_trivia_token(prev, Direction::Prev));
+
+			if previous.is_some_and(|prev| matches!(prev.text(), ":" | "::" | "." | "$")) {
+				return false;
+			}
+
+			let range = token.text_range();
+
+			!rewrites.contains(&(usize::from(range.start()), usize::from(range.end())))
+		})
+	})
+}
+
+pub(super) fn unqualified_function_ranges(
+	ctx: &FileContext,
+	import: &str,
+	symbol: &str,
 ) -> Vec<(usize, usize)> {
-	let mut ranges = Vec::new();
-	let mut seen_ranges = HashSet::new();
+	let Some(shadowed) = parameter_shadow_ranges(ctx, symbol) else { return Vec::new() };
+	let visible = |offset: usize| !shadowed.iter().any(|range| range.contains(&offset));
+	let mut ranges = unqualified_macro_token_function_call_ranges(ctx, symbol);
 
-	for call_expr in ctx.source_file.syntax().descendants().filter_map(CallExpr::cast) {
-		let Some(expr) = call_expr.expr() else {
-			continue;
-		};
-		let Some(path_expr) = PathExpr::cast(expr.syntax().clone()) else {
-			continue;
-		};
-		let Some(path) = path_expr.path() else {
-			continue;
-		};
+	ranges.retain(|(start, _)| visible(*start));
 
-		if path.qualifier().is_some() {
-			continue;
-		}
+	let mut known_function = !ranges.is_empty();
 
-		let Some(seg) = path.segment() else {
-			continue;
-		};
-		let Some(name_ref) = seg.name_ref() else {
-			continue;
-		};
+	if let Some(values) = ctx.names().values.get(symbol) {
+		for expr in values {
+			let name = expr
+				.path()
+				.and_then(|path| path.segment()?.name_ref())
+				.expect("Indexed path has a name.");
+			let range = name.syntax().text_range();
+			let start = usize::from(range.start());
 
-		if !syntax::is_same_ident(name_ref.text(), symbol) {
-			continue;
-		}
+			if expr
+				.syntax()
+				.parent()
+				.and_then(RecordExprField::cast)
+				.is_some_and(|field| field.colon_token().is_none())
+			{
+				continue;
+			}
+			if !visible(start)
+				|| expr.syntax().ancestors().any(|node| Module::can_cast(node.kind()))
+				|| alias_is_shadowed_by_local_import(ctx, symbol, start)
+			{
+				continue;
+			}
 
-		let range = (
-			usize::from(name_ref.syntax().text_range().start()),
-			usize::from(name_ref.syntax().text_range().end()),
-		);
+			known_function |= expr.syntax().parent().and_then(CallExpr::cast).is_some_and(|call| {
+				call.expr().is_some_and(|callee| callee.syntax() == expr.syntax())
+			});
 
-		if seen_ranges.insert(range) {
-			ranges.push(range);
-		}
-	}
-	for range in unqualified_macro_token_function_call_ranges(ctx, symbol) {
-		if seen_ranges.insert(range) {
-			ranges.push(range);
+			ranges.push((start, usize::from(range.end())));
 		}
 	}
 
-	ranges
+	if known_function || (!ranges.is_empty() && imported_crate_function(ctx, import, symbol)) {
+		return ranges;
+	}
+
+	Vec::new()
 }
 
 pub(super) fn macro_symbol_has_import004_function_follow(text: &str, symbol_end: usize) -> bool {
@@ -761,6 +797,67 @@ pub(super) fn unqualified_macro_call_ranges(
 	}
 
 	ranges
+}
+
+// A parameter shadows its import throughout one function. For bindings with a
+// shorter lifetime, keep the import until name resolution can distinguish them.
+fn parameter_shadow_ranges(ctx: &FileContext, symbol: &str) -> Option<Vec<Range<usize>>> {
+	if !ctx.names().patterns.contains(symbol) {
+		return Some(Vec::new());
+	}
+
+	ctx.source_file
+		.syntax()
+		.descendants()
+		.filter_map(IdentPat::cast)
+		.filter(|pat| pat.name().is_some_and(|name| syntax::is_same_ident(name.text(), symbol)))
+		.map(|pat| {
+			let param = pat.syntax().ancestors().find_map(Param::cast)?;
+			let owner = param.syntax().parent()?.parent().and_then(Fn::cast)?;
+			let range = owner.syntax().text_range();
+
+			Some(usize::from(range.start())..usize::from(range.end()))
+		})
+		.collect()
+}
+
+fn imported_crate_function(ctx: &FileContext, import: &str, symbol: &str) -> bool {
+	paths::imported_full_paths_from_use_path(import).into_iter().any(|full| {
+		let absolute;
+		let path = if let Some(path) = full.strip_prefix("crate::") {
+			path
+		} else {
+			let Some(owner) = ctx
+				.declared_module_path
+				.get_or_init(|| ctx.modules.declared_module_path(&ctx.path))
+				.as_ref()
+			else {
+				return false;
+			};
+			let prefix = scopes::crate_absolute_use_path(owner, "");
+			let items = ctx.source_file.items().collect::<Vec<_>>();
+			let Some(resolved) = scopes::scope_import_target(&full, &prefix, &items) else {
+				return false;
+			};
+
+			absolute = resolved;
+
+			let Some(path) = absolute.strip_prefix("crate::") else { return false };
+
+			path
+		};
+		let mut segments: Vec<_> = path.split("::").map(str::to_owned).collect();
+
+		if segments.pop().as_deref() != Some(symbol) {
+			return false;
+		}
+
+		scopes::resolve_crate_module_scope(ctx, &segments).is_some_and(|(_, scope)| {
+			scope.children().filter_map(Fn::cast).any(|func| {
+				func.name().is_some_and(|name| syntax::is_same_ident(name.text(), symbol))
+			})
+		})
+	})
 }
 
 fn is_value_path_usage(path: &Path) -> bool {

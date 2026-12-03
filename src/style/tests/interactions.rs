@@ -124,7 +124,7 @@ fn sample(value: beta::Gamma) -> beta::Gamma {
 	let (violations, edits) = rules::collect_violations(&ctx, true);
 
 	assert!(violations.iter().any(|v| {
-		v.rule == "RUST-STYLE-IMPORT-002"
+		v.rule == "RUST-STYLE-IMPORT-013"
 			&& v.message == "Normalize imports like `use a::{b, b::c}` to `use a::{b::{self, c}}`."
 			&& v.fixable
 	}));
@@ -155,10 +155,10 @@ fn import_fix_does_not_rewrite_already_grouped_multiline_use_tree() {
 	let (violations, edits) = rules::collect_violations(&ctx, true);
 
 	assert!(!violations.iter().any(|v| {
-		v.rule == "RUST-STYLE-IMPORT-002"
+		v.rule == "RUST-STYLE-IMPORT-013"
 			&& v.message == "Normalize imports like `use a::{b, b::c}` to `use a::{b::{self, c}}`."
 	}));
-	assert!(!edits.iter().any(|e| e.rule == "RUST-STYLE-IMPORT-002"));
+	assert!(!edits.iter().any(|e| e.rule == "RUST-STYLE-IMPORT-013"));
 }
 
 #[test]
@@ -183,7 +183,11 @@ fn import_fix_does_not_collapse_multiline_braced_use_tree_when_semantics_are_unc
 	let mut rewritten = original.to_owned();
 	let applied = fixes::apply_edits(&mut rewritten, edits).expect("apply edits");
 
-	assert!(!violations.iter().any(|v| v.rule == "RUST-STYLE-IMPORT-003"));
+	assert!(
+		!violations
+			.iter()
+			.any(|v| matches!(v.rule, "RUST-STYLE-IMPORT-014" | "RUST-STYLE-IMPORT-015"))
+	);
 	assert_eq!(applied, 0, "Expected no edits.\nEdits: {edits_debug}\nRewritten:\n{rewritten}");
 	assert_eq!(rewritten, original);
 }
@@ -203,7 +207,7 @@ use std::task::Context;
 	let (violations, _edits) = rules::collect_violations(&ctx, true);
 
 	assert!(!violations.iter().any(|v| {
-		v.rule == "RUST-STYLE-IMPORT-004"
+		v.rule == "RUST-STYLE-IMPORT-009"
 			&& v.message
 				== "Ambiguous imported symbol `Context` is not allowed; use fully qualified paths."
 	}));
@@ -222,7 +226,7 @@ use bar::Client;
 	let (violations, edits) = rules::collect_violations(&ctx, true);
 
 	assert!(violations.iter().any(|v| {
-		v.rule == "RUST-STYLE-IMPORT-004"
+		v.rule == "RUST-STYLE-IMPORT-009"
 			&& v.message
 				== "Ambiguous imported symbol `Client` is not allowed; use fully qualified paths."
 			&& !v.fixable
@@ -254,7 +258,7 @@ use crate::{
 	let (violations, _edits) = rules::collect_violations(&ctx, true);
 
 	assert!(!violations.iter().any(|v| {
-		v.rule == "RUST-STYLE-IMPORT-004"
+		v.rule == "RUST-STYLE-IMPORT-009"
 			&& v.message.contains("Ambiguous imported symbol `}` is not allowed")
 	}));
 }
@@ -274,7 +278,7 @@ use crate::{store::{self, InsightInsertOutcome}};
 	let (violations, _edits) = rules::collect_violations(&ctx, true);
 
 	assert!(!violations.iter().any(|v| {
-		v.rule == "RUST-STYLE-IMPORT-004"
+		v.rule == "RUST-STYLE-IMPORT-009"
 			&& v.message.contains("Ambiguous imported symbol `self` is not allowed")
 	}));
 }
@@ -298,8 +302,7 @@ fn sample() -> usize {
 
 	assert!(violations.iter().any(|v| {
 		v.rule == "RUST-STYLE-IMPORT-004"
-			&& v.message
-				== "Do not import free functions or macros into scope; prefer qualified module paths."
+			&& v.message.starts_with("Use a qualified path for the imported function or macro")
 			&& v.fixable
 	}));
 	assert!(edits.iter().any(|e| e.rule == "RUST-STYLE-IMPORT-004"));
@@ -384,8 +387,7 @@ mod tests {
 	assert!(violations.iter().any(|v| v.rule == "RUST-STYLE-IMPORT-002" && v.fixable));
 	assert!(violations.iter().any(|v| {
 		v.rule == "RUST-STYLE-IMPORT-004"
-			&& v.message
-				== "Do not import free functions or macros into scope; prefer qualified module paths."
+			&& v.message.starts_with("Use a qualified path for the imported function or macro")
 			&& v.fixable
 	}));
 
@@ -731,7 +733,8 @@ pub enum Error {
 			e.rule,
 			"RUST-STYLE-IMPORT-001"
 				| "RUST-STYLE-IMPORT-002"
-				| "RUST-STYLE-IMPORT-003"
+				| "RUST-STYLE-IMPORT-014"
+				| "RUST-STYLE-IMPORT-015"
 				| "RUST-STYLE-IMPORT-004"
 				| "RUST-STYLE-IMPORT-008"
 				| "RUST-STYLE-IMPORT-009"
@@ -766,8 +769,7 @@ mod tests {
 		v.rule == "RUST-STYLE-IMPORT-004"
 			&& v.line == 3
 			&& v.fixable
-			&& v.message
-				== "Do not import free functions or macros into scope; prefer qualified module paths."
+			&& v.message.starts_with("Use a qualified path for the imported function or macro")
 	}));
 	assert!(violations.iter().any(|v| {
 		v.rule == "RUST-STYLE-IMPORT-001"

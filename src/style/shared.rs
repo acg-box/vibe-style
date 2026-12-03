@@ -1,5 +1,5 @@
 use std::{
-	collections::HashSet,
+	collections::{HashMap, HashSet},
 	fs,
 	path::{Path, PathBuf},
 	sync::{Arc, LazyLock, OnceLock},
@@ -8,23 +8,21 @@ use std::{
 use color_eyre::{Result, eyre};
 use ra_ap_syntax::{
 	AstNode, Edition, SourceFile, SyntaxKind, TextRange,
-	ast::{self, HasAttrs, HasModuleItem, HasName, HasVisibility},
+	ast::{self, HasAttrs, HasModuleItem, HasName, HasVisibility, IdentPat, MacroDef},
 };
 use regex::Regex;
 
-use crate::style::module_tree::ModuleIndex;
+use crate::style::{module_tree::ModuleIndex, syntax};
 
-pub(crate) const STYLE_RULE_IDS: [&str; 42] = [
+pub(crate) const STYLE_RULE_IDS: &[&str] = &[
 	"RUST-STYLE-FILE-001",
 	"RUST-STYLE-MOD-001",
-	"RUST-STYLE-MOD-002",
 	"RUST-STYLE-MOD-003",
 	"RUST-STYLE-MOD-004",
 	"RUST-STYLE-MOD-005",
-	"RUST-STYLE-MOD-007",
+	"RUST-STYLE-MOD-008",
 	"RUST-STYLE-IMPORT-001",
 	"RUST-STYLE-IMPORT-002",
-	"RUST-STYLE-IMPORT-003",
 	"RUST-STYLE-IMPORT-004",
 	"RUST-STYLE-IMPORT-005",
 	"RUST-STYLE-IMPORT-006",
@@ -34,8 +32,12 @@ pub(crate) const STYLE_RULE_IDS: [&str; 42] = [
 	"RUST-STYLE-IMPORT-010",
 	"RUST-STYLE-IMPORT-011",
 	"RUST-STYLE-IMPORT-012",
+	"RUST-STYLE-IMPORT-013",
+	"RUST-STYLE-IMPORT-014",
+	"RUST-STYLE-IMPORT-015",
 	"RUST-STYLE-IMPL-001",
-	"RUST-STYLE-IMPL-003",
+	"RUST-STYLE-IMPL-004",
+	"RUST-STYLE-IMPL-005",
 	"RUST-STYLE-GENERICS-001",
 	"RUST-STYLE-GENERICS-002",
 	"RUST-STYLE-GENERICS-003",
@@ -49,15 +51,19 @@ pub(crate) const STYLE_RULE_IDS: [&str; 42] = [
 	"RUST-STYLE-READ-002",
 	"RUST-STYLE-SPACE-003",
 	"RUST-STYLE-SPACE-004",
+	"RUST-STYLE-SPACE-005",
 	"RUST-STYLE-TEST-001",
 	"RUST-STYLE-TEST-002",
 	"SWIFT-STYLE-FILE-001",
 	"SWIFT-STYLE-IMPORT-004",
 	"SWIFT-STYLE-TYPE-001",
-	"SWIFT-STYLE-RUNTIME-001",
+	"SWIFT-STYLE-RUNTIME-002",
+	"SWIFT-STYLE-RUNTIME-003",
+	"SWIFT-STYLE-RUNTIME-004",
 	"SWIFT-STYLE-NUM-002",
 	"SWIFT-STYLE-READ-002",
 ];
+pub(crate) const FUNCTION_LINE_LIMIT: usize = 120;
 
 pub(crate) static SNAKE_CASE_RE: LazyLock<Regex> = LazyLock::new(|| {
 	Regex::new(r"^[a-z][a-z0-9_]*$").expect("Compile snake_case validation regex.")
@@ -100,6 +106,11 @@ pub(crate) struct RunSummary {
 	pub(crate) applied_fix_count: usize,
 	pub(crate) output_lines: Vec<String>,
 }
+impl RunSummary {
+	pub(crate) fn fixable_count(&self) -> usize {
+		self.violation_count - self.unfixable_count
+	}
+}
 
 #[derive(Clone, Debug)]
 pub(crate) struct CargoOptions {
@@ -137,14 +148,70 @@ pub(crate) struct TopItem {
 	pub(crate) visibility: String,
 	pub(crate) is_async: bool,
 	pub(crate) attrs: Vec<String>,
+	pub(crate) is_test_only: bool,
 	pub(crate) impl_target: Option<String>,
+	pub(crate) impl_trait: Option<String>,
 	/// Precomputed `use` tree text for top-level `use` items, with all whitespace removed.
 	pub(crate) use_path: Option<String>,
 	pub(crate) raw: String,
 }
 
+#[derive(Debug, Default)]
+pub(crate) struct SourceNames {
+	pub(crate) functions: HashSet<String>,
+	pub(crate) macros: HashSet<String>,
+	pub(crate) patterns: HashSet<String>,
+	pub(crate) values: HashMap<String, Vec<ast::PathExpr>>,
+}
+impl SourceNames {
+	fn collect(source: &SourceFile) -> Self {
+		let mut names = Self::default();
+
+		for node in source.syntax().descendants() {
+			let binding = match node.kind() {
+				SyntaxKind::FN => ast::Fn::cast(node)
+					.and_then(|item| item.name())
+					.map(|name| (&mut names.functions, name)),
+				SyntaxKind::MACRO_RULES => ast::MacroRules::cast(node)
+					.and_then(|item| item.name())
+					.map(|name| (&mut names.macros, name)),
+				SyntaxKind::MACRO_DEF => MacroDef::cast(node)
+					.and_then(|item| item.name())
+					.map(|name| (&mut names.macros, name)),
+				SyntaxKind::IDENT_PAT => IdentPat::cast(node)
+					.and_then(|item| item.name())
+					.map(|name| (&mut names.patterns, name)),
+				SyntaxKind::PATH_EXPR => {
+					if let Some(expr) = ast::PathExpr::cast(node)
+						&& let Some(path) = expr.path()
+						&& path.qualifier().is_none()
+						&& let Some(name) = path.segment().and_then(|seg| seg.name_ref())
+					{
+						names
+							.values
+							.entry(syntax::normalize_ident(name.text()).to_owned())
+							.or_default()
+							.push(expr);
+					}
+
+					None
+				},
+				_ => None,
+			};
+
+			if let Some((set, name)) = binding {
+				set.insert(syntax::normalize_ident(name.text()).to_owned());
+			}
+		}
+
+		names
+	}
+}
+
 #[derive(Debug)]
 pub(crate) struct FileContext {
+	pub(crate) ignores: crate::style::ignore::IgnoreScopes,
+	names: OnceLock<SourceNames>,
 	pub(crate) path: PathBuf,
 	pub(crate) text: String,
 	pub(crate) lines: Vec<String>,
@@ -156,6 +223,10 @@ pub(crate) struct FileContext {
 	pub(crate) external_module_references: OnceLock<Option<HashSet<String>>>,
 }
 impl FileContext {
+	pub(crate) fn names(&self) -> &SourceNames {
+		self.names.get_or_init(|| SourceNames::collect(&self.source_file))
+	}
+
 	pub(crate) fn with_text(&self, text: String) -> Result<Option<Self>> {
 		let mut context = read_file_context_from_text(&self.path, text)?;
 
@@ -200,6 +271,71 @@ pub(crate) fn is_literal_text_kind(kind: SyntaxKind) -> bool {
 	)
 }
 
+pub(crate) fn check_flat_module_file(
+	path: &Path,
+	language: StyleLanguage,
+	violations: &mut Vec<Violation>,
+) {
+	let (filename, rule) = match language {
+		StyleLanguage::Rust => ("mod.rs", "RUST-STYLE-FILE-001"),
+		StyleLanguage::Swift => ("mod.swift", "SWIFT-STYLE-FILE-001"),
+	};
+
+	if path.file_name().is_some_and(|name| name == filename) {
+		violations.push(Violation {
+			file: path.to_owned(),
+			line: 1,
+			rule,
+			fixable: false,
+			message: format!("Do not use {filename}. Use flat module files instead."),
+		});
+	}
+}
+
+pub(crate) fn check_body_line_count(
+	path: &Path,
+	line: usize,
+	count: usize,
+	language: StyleLanguage,
+	fixable: bool,
+	violations: &mut Vec<Violation>,
+) {
+	if count > FUNCTION_LINE_LIMIT {
+		let rule = match language {
+			StyleLanguage::Rust => "RUST-STYLE-READ-002",
+			StyleLanguage::Swift => "SWIFT-STYLE-READ-002",
+		};
+
+		violations.push(Violation { file: path.to_owned(), line, rule, fixable,
+            message: format!("Function body has {count} code lines; keep functions at or under {FUNCTION_LINE_LIMIT} code lines.") });
+	}
+}
+
+pub(crate) fn add_numeric_grouping(number: &str) -> String {
+	let mut rev = String::new();
+
+	for (idx, ch) in number.chars().rev().enumerate() {
+		if idx > 0 && idx % 3 == 0 {
+			rev.push('_');
+		}
+
+		rev.push(ch);
+	}
+
+	rev.chars().rev().collect()
+}
+
+pub(crate) fn ungrouped_decimal_digits(number: &str) -> Option<&str> {
+	if number.starts_with('0') {
+		return None;
+	}
+
+	let end = number.find(|c: char| !c.is_ascii_digit() && c != '_').unwrap_or(number.len());
+	let digits = &number[..end];
+
+	(digits.len() > 3 && digits.bytes().all(|ch| ch.is_ascii_digit())).then_some(digits)
+}
+
 pub(crate) fn push_violation(
 	violations: &mut Vec<Violation>,
 	ctx: &FileContext,
@@ -239,6 +375,8 @@ pub(crate) fn read_file_context_from_text(
 	let top_items = collect_top_items(&source_file, &line_starts);
 
 	Ok(Some(FileContext {
+		ignores: crate::style::ignore::IgnoreScopes::rust(&source_file, &text, &line_starts),
+		names: OnceLock::new(),
 		path: path.to_path_buf(),
 		text,
 		lines,
@@ -300,6 +438,43 @@ pub(crate) fn item_text_range(
 	}
 }
 
+/// Reorder whole items while preserving attributes, comments and the original separators.
+pub(crate) fn reorder_items(
+	ctx: &FileContext,
+	items: &[TopItem],
+	order: &[&TopItem],
+	rule: &'static str,
+) -> Option<Edit> {
+	if items.iter().any(|item| {
+		matches!(item.kind, TopKind::MacroRules | TopKind::Other)
+			|| item.attrs.iter().any(|attr| attr.contains("macro_use"))
+	}) {
+		return None;
+	}
+
+	let start = items.first()?.start_offset;
+	let end = items.last()?.end_offset;
+	let mut replacement = String::with_capacity(end - start);
+
+	for (i, item) in order.iter().enumerate() {
+		if i > 0 {
+			let gap = ctx.text.get(items[i - 1].end_offset..items[i].start_offset)?;
+
+			if !gap.trim().is_empty() {
+				return None;
+			}
+
+			replacement.push_str(gap);
+		}
+
+		replacement.push_str(&item.raw);
+	}
+
+	let edit = Edit { start, end, replacement, rule };
+
+	(!ctx.ignores.blocks_edit(&edit, &ctx.line_starts)).then_some(edit)
+}
+
 pub(crate) fn extract_impl_target_name(ty_text: &str) -> Option<String> {
 	let ty_text = ty_text.trim();
 
@@ -317,52 +492,6 @@ pub(crate) fn extract_impl_target_name(ty_text: &str) -> Option<String> {
 		.trim();
 
 	if text.is_empty() { None } else { Some(text.to_string()) }
-}
-
-pub(crate) fn strip_string_and_line_comment(line: &str, mut in_str: bool) -> (String, bool) {
-	let chars = line.chars().collect::<Vec<_>>();
-	let mut out = String::with_capacity(line.len());
-	let mut escape = false;
-	let mut idx = 0;
-
-	while idx < chars.len() {
-		let ch = chars[idx];
-		let next = chars.get(idx + 1).copied();
-
-		if in_str {
-			if escape {
-				escape = false;
-			} else if ch == '\\' {
-				escape = true;
-			} else if ch == '"' {
-				in_str = false;
-			}
-
-			out.push(' ');
-
-			idx += 1;
-
-			continue;
-		}
-		if ch == '"' {
-			in_str = true;
-
-			out.push(' ');
-
-			idx += 1;
-
-			continue;
-		}
-		if ch == '/' && next == Some('/') {
-			break;
-		}
-
-		out.push(ch);
-
-		idx += 1;
-	}
-
-	(out, in_str)
 }
 
 pub(crate) fn normalize_path(path: &Path) -> PathBuf {
@@ -396,7 +525,7 @@ pub(crate) fn item_visibility_key(item: &ra_ap_syntax::ast::Item) -> String {
 		.unwrap_or_default()
 }
 
-fn build_line_starts(text: &str) -> Vec<usize> {
+pub(crate) fn build_line_starts(text: &str) -> Vec<usize> {
 	let mut starts = vec![0_usize];
 
 	for (idx, ch) in text.char_indices() {
@@ -425,6 +554,11 @@ fn collect_top_items(source_file: &SourceFile, line_starts: &[usize]) -> Vec<Top
 		} else {
 			None
 		};
+		let impl_trait = if let ast::Item::Impl(impl_item) = &item {
+			impl_item.trait_().map(|ty| ty.syntax().text().to_string())
+		} else {
+			None
+		};
 		let use_path = if let ast::Item::Use(use_item) = &item {
 			use_item.use_tree().map(|tree| tree.syntax().text().to_string())
 		} else {
@@ -445,8 +579,10 @@ fn collect_top_items(source_file: &SourceFile, line_starts: &[usize]) -> Vec<Top
 			is_pub,
 			visibility,
 			is_async,
+			is_test_only: kind == TopKind::Mod && syntax::is_test_only(item.attrs()),
 			attrs,
 			impl_target,
+			impl_trait,
 			use_path,
 			raw,
 		});

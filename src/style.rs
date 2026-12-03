@@ -1,8 +1,10 @@
 mod bindings;
 mod engine;
+mod extract;
 mod file;
 mod fixes;
 mod generics;
+mod ignore;
 mod impls;
 mod imports;
 mod module;
@@ -14,7 +16,6 @@ mod shared;
 mod spacing;
 mod swift;
 mod syntax;
-mod test_modules;
 mod transaction;
 mod types;
 mod workspace;

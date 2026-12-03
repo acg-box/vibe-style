@@ -10,19 +10,6 @@ use crate::style::{
 	syntax,
 };
 
-pub(crate) fn check_mod_rs(ctx: &FileContext, violations: &mut Vec<Violation>) {
-	if ctx.path.file_name().is_some_and(|name| name == "mod.rs") {
-		shared::push_violation(
-			violations,
-			ctx,
-			1,
-			"RUST-STYLE-FILE-001",
-			"Do not use mod.rs. Use flat module files instead.",
-			false,
-		);
-	}
-}
-
 pub(crate) fn check_error_rs_no_use(
 	ctx: &FileContext,
 	violations: &mut Vec<Violation>,

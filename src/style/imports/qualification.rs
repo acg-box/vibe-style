@@ -7,7 +7,6 @@ use ra_ap_syntax::{
 	AstNode as _, SyntaxNode,
 	ast::{CallExpr, HasName as _, Item, MacroCall, Module, Path, PathExpr, Use},
 };
-use regex::Regex;
 
 use crate::style::{
 	imports::{
@@ -159,9 +158,9 @@ pub(super) fn apply_import004_free_fn_macro_rule(
 			continue;
 		}
 
-		let local_fn_defined = is_local_fn_defined(ctx, &symbol);
-		let local_macro_defined = is_local_macro_defined(ctx, &symbol);
-		let mut fn_ranges = references::unqualified_function_call_ranges(ctx, &symbol);
+		let local_fn_defined = ctx.names().functions.contains(&symbol);
+		let local_macro_defined = ctx.names().macros.contains(&symbol);
+		let mut fn_ranges = references::unqualified_function_ranges(ctx, path, &symbol);
 		let mut macro_ranges = references::unqualified_macro_call_ranges(ctx, &symbol);
 
 		retain_parent_call_ranges(ctx, &mut fn_ranges, &mut macro_ranges);
@@ -175,7 +174,8 @@ pub(super) fn apply_import004_free_fn_macro_rule(
 			continue;
 		}
 
-		let preserve_binding = scopes::symbol_referenced_by_child_module(ctx, &symbol);
+		let preserve_binding = scopes::symbol_referenced_by_child_module(ctx, &symbol)
+			|| (needs_fn_fix && references::has_unrewritten_function_use(ctx, &symbol, &fn_ranges));
 		let mut fixable = false;
 		let mut qualified_symbol_path = String::new();
 		let mut use_item_edit = None;
@@ -216,7 +216,7 @@ pub(super) fn apply_import004_free_fn_macro_rule(
 			ctx,
 			item.line,
 			"RUST-STYLE-IMPORT-004",
-			"Do not import free functions or macros into scope; prefer qualified module paths.",
+			&format!("Use a qualified path for the imported function or macro `{symbol}`."),
 			fixable,
 		);
 
@@ -277,15 +277,17 @@ pub(super) fn apply_import004_qualified_function_path_rule(
 	let mut touched_lines = HashSet::new();
 	let mut pending_import_paths = BTreeSet::new();
 	let mut planned_access_paths = HashMap::<String, String>::new();
+	let mut module_plans = HashMap::new();
 
-	for candidate in candidates {
-		let Some(module_access_plan) = import004_preferred_module_access_plan(
-			ctx,
-			None,
-			None,
-			&candidate.parent_module_path,
-			&candidate.module_symbol,
-		) else {
+	for candidate in &candidates {
+		let key = (&candidate.parent_module_path, &candidate.module_symbol);
+		let Some(module_access_plan) = module_plans
+			.entry(key)
+			.or_insert_with(|| {
+				import004_preferred_module_access_plan(ctx, None, None, key.0, key.1)
+			})
+			.as_ref()
+		else {
 			continue;
 		};
 		let shortened_path = format!("{}::{}", module_access_plan.access_path, candidate.leaf_text);
@@ -327,8 +329,8 @@ pub(super) fn apply_import004_qualified_function_path_rule(
 		if module_access_plan.keep_parent_module_import {
 			pending_import_paths.insert(candidate.parent_module_path.clone());
 			planned_access_paths
-				.entry(module_access_plan.access_path)
-				.or_insert(candidate.parent_module_path);
+				.entry(module_access_plan.access_path.clone())
+				.or_insert_with(|| candidate.parent_module_path.clone());
 		}
 	}
 
@@ -355,9 +357,9 @@ pub(super) fn use_path_needs_import004_fix(ctx: &FileContext, path: &str) -> boo
 			continue;
 		}
 
-		let local_fn_defined = is_local_fn_defined(ctx, &symbol);
-		let local_macro_defined = is_local_macro_defined(ctx, &symbol);
-		let needs_fn_fix = !references::unqualified_function_call_ranges(ctx, &symbol).is_empty()
+		let local_fn_defined = ctx.names().functions.contains(&symbol);
+		let local_macro_defined = ctx.names().macros.contains(&symbol);
+		let needs_fn_fix = !references::unqualified_function_ranges(ctx, path, &symbol).is_empty()
 			&& !local_fn_defined;
 		let needs_macro_fix = !references::unqualified_macro_call_ranges(ctx, &symbol).is_empty()
 			&& !local_macro_defined
@@ -371,28 +373,64 @@ pub(super) fn use_path_needs_import004_fix(ctx: &FileContext, path: &str) -> boo
 	false
 }
 
-pub(super) fn push_import004_ambiguous_symbol_violations(
+pub(super) fn check_conflicting_import_bindings(
 	ctx: &FileContext,
-	violations: &mut Vec<Violation>,
 	maps: &ImportedSymbolMaps,
+	mut report: impl FnMut(usize, &str),
 ) {
 	for (symbol, paths) in &maps.symbol_paths {
-		if paths.len() <= 1 {
+		if paths.len() < 2 {
 			continue;
 		}
 
-		for line in maps.symbol_lines.get(symbol).into_iter().flat_map(|lines| lines.iter()) {
-			shared::push_violation(
-				violations,
-				ctx,
-				*line,
-				"RUST-STYLE-IMPORT-004",
-				&format!(
-					"Ambiguous imported symbol `{symbol}` is not allowed; use fully qualified paths."
-				),
-				false,
-			);
+		let Some(lines) = maps.symbol_lines.get(symbol) else { continue };
+		let bindings: Vec<_> = ctx
+			.top_items
+			.iter()
+			.filter(|item| lines.contains(&item.line))
+			.filter_map(|item| {
+				let path = item.use_path.as_deref()?;
+				let binding = syntax::parse_use_bindings(path)?.into_iter().find(|binding| {
+					binding
+						.name
+						.as_deref()
+						.is_some_and(|name| syntax::normalize_ident(name) == symbol)
+				})?;
+
+				Some((item.line, binding.path, import_conditions(item)))
+			})
+			.collect();
+
+		for (line, path, cfg) in &bindings {
+			if !bindings.iter().any(|(_, other, condition)| {
+				other != path && (cfg.is_empty() || condition.is_empty() || condition == cfg)
+			}) {
+				continue;
+			}
+
+			report(*line, symbol);
 		}
+	}
+}
+
+pub(super) fn report_import_conflict(
+	ctx: &FileContext,
+	violations: &mut Vec<Violation>,
+	line: usize,
+	symbol: &str,
+) {
+	// Keep the historical selector for this part of IMPORT-004.
+	if !ctx.ignores.intersects("RUST-STYLE-IMPORT-004", line, line) {
+		shared::push_violation(
+			violations,
+			ctx,
+			line,
+			"RUST-STYLE-IMPORT-009",
+			&format!(
+				"Ambiguous imported symbol `{symbol}` is not allowed; use fully qualified paths."
+			),
+			false,
+		);
 	}
 }
 
@@ -404,6 +442,10 @@ pub(super) fn apply_import009_rules(
 	analysis: &ImportAnalysis<'_>,
 	skip_lines: &HashSet<usize>,
 ) -> HashSet<usize> {
+	check_conflicting_import_bindings(ctx, &analysis.imported_symbol_maps, |line, symbol| {
+		report_import_conflict(ctx, violations, line, symbol)
+	});
+
 	let mut import009_fixed_lines = HashSet::new();
 	let mut locked_use_ranges = HashSet::new();
 
@@ -416,7 +458,10 @@ pub(super) fn apply_import009_rules(
 		{
 			continue;
 		}
-		if imported_paths.len() != 1 || analysis.local_defined_symbols.contains(symbol) {
+		if !analysis.use_item_analyses.iter().any(|item| item.imported_symbol_set.contains(symbol))
+			|| imported_paths.len() != 1
+			|| analysis.local_defined_symbols.contains(symbol)
+		{
 			continue;
 		}
 
@@ -575,35 +620,6 @@ fn import_path_has_std_root(ctx: &FileContext, path: &str, visited: &HashSet<Str
 		&& targets.iter().all(|target| import_path_has_std_root(ctx, target, &visited))
 }
 
-fn is_local_fn_defined(ctx: &FileContext, symbol: &str) -> bool {
-	let local_fn_def_re = Regex::new(&format!(
-		r"^\s*(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?(?:const\s+)?(?:unsafe\s+)?fn\s+{}\b",
-		regex::escape(symbol)
-	))
-	.expect("Expected operation to succeed.");
-
-	ctx.lines.iter().any(|line| {
-		let code = shared::strip_string_and_line_comment(line, false).0;
-
-		local_fn_def_re.is_match(&code)
-	})
-}
-
-fn is_local_macro_defined(ctx: &FileContext, symbol: &str) -> bool {
-	let local_macro_def_re = Regex::new(&format!(
-		r"^\s*(?:macro_rules!\s*{}\b|macro\s+{}\b)",
-		regex::escape(symbol),
-		regex::escape(symbol),
-	))
-	.expect("Expected operation to succeed.");
-
-	ctx.lines.iter().any(|line| {
-		let code = shared::strip_string_and_line_comment(line, false).0;
-
-		local_macro_def_re.is_match(&code)
-	})
-}
-
 fn build_import009_plan<'a>(
 	ctx: &FileContext,
 	use_item_analyses: &'a [UseItemAnalysis<'a>],
@@ -623,6 +639,7 @@ fn build_import009_plan<'a>(
 
 	let equivalent_qualified_paths = import009_equivalent_qualified_paths(ctx, imported_path);
 	let mut type_rewrites = references::unqualified_type_path_rewrites(ctx, symbol, imported_path);
+	let has_unqualified_type_path = !type_rewrites.is_empty();
 
 	type_rewrites.extend(references::unqualified_derive_attr_symbol_rewrites(
 		ctx,
@@ -664,19 +681,24 @@ fn build_import009_plan<'a>(
 		return None;
 	}
 
-	let mut qualified_paths = HashSet::new();
+	let has_qualified_same_path = has_qualified_type_same_path || has_qualified_value_same_path;
+	let has_conflicting_qualified_path = has_conflicting_qualified_value_path
+		|| qualified_types.is_some_and(|paths| {
+			paths.iter().any(|path| !equivalent_qualified_paths.contains(path.as_str()))
+		});
 
-	if let Some(paths) = qualified_types {
-		qualified_paths.extend(paths.iter().cloned());
-	}
-	if let Some(paths) = qualified_values {
-		qualified_paths.extend(paths.iter().cloned());
+	// A derive macro and a trait can share an import path. Keeping the derive
+	// short and the trait qualified does not introduce a second binding.
+	if !has_unqualified_type_path
+		&& has_unqualified_type_uses
+		&& !has_unqualified_value_uses
+		&& has_qualified_type_same_path
+		&& !has_conflicting_qualified_path
+		&& !has_qualified_value_same_path
+	{
+		return None;
 	}
 
-	let has_qualified_same_path =
-		qualified_paths.iter().any(|path| equivalent_qualified_paths.contains(path.as_str()));
-	let has_conflicting_qualified_path =
-		qualified_paths.iter().any(|path| !equivalent_qualified_paths.contains(path.as_str()));
 	let rewrite_value_only_records =
 		has_unqualified_value_uses && !has_unqualified_type_uses && value_uses_record_only;
 	let imported_root = imported_path.split("::").next().unwrap_or_default();
@@ -686,6 +708,14 @@ fn build_import009_plan<'a>(
 		&& has_unqualified_value_uses
 		&& has_qualified_type_same_path;
 
+	if !has_unqualified_uses
+		&& !has_conflicting_qualified_path
+		&& (scopes::symbol_referenced_by_child_module(ctx, symbol)
+			|| (!references::is_import009_type_like_symbol(symbol)
+				&& references::has_unrewritten_function_use(ctx, symbol, &[])))
+	{
+		return None;
+	}
 	if !has_unqualified_uses && !has_qualified_same_path {
 		// Avoid "unused import" style deletion in this rule, because imports can have effects
 		// (for example, trait method resolution) even when the symbol name is not referenced.
@@ -699,36 +729,37 @@ fn build_import009_plan<'a>(
 	{
 		return Some((false, Vec::new(), Vec::new(), Vec::new()));
 	}
-	if import008_cycle_risk || references::symbol_has_bare_identifier_pattern(ctx, symbol) {
+	if import008_cycle_risk {
+		return None;
+	}
+	if references::symbol_has_bare_identifier_pattern(ctx, symbol) {
 		return Some((false, Vec::new(), Vec::new(), Vec::new()));
 	}
 
 	type_rewrites.extend(references::dependent_use_root_rewrites(ctx, symbol, imported_path));
 
-	let mut use_item_plans = Vec::new();
-	let mut fixable = true;
+	let use_item_plans = plan_import_removals(ctx, use_item_analyses, symbol, imported_path);
 
-	for use_item_analysis in use_item_analyses {
-		if !use_item_imports_symbol_path(&use_item_analysis.path, symbol, imported_path) {
-			continue;
-		}
+	Some((!use_item_plans.is_empty(), type_rewrites, value_rewrites, use_item_plans))
+}
 
-		let removal_fix_plan = import004_removal_fix_plan(
-			ctx,
-			use_item_analysis.item,
-			&use_item_analysis.path,
-			symbol,
-		);
-		let Some((qualified_symbol_path, rewritten_use_path)) = removal_fix_plan else {
-			fixable = false;
+fn plan_import_removals<'a>(
+	ctx: &FileContext,
+	use_item_analyses: &'a [UseItemAnalysis<'a>],
+	symbol: &str,
+	imported_path: &str,
+) -> Vec<(&'a TopItem, String, Option<String>)> {
+	use_item_analyses
+		.iter()
+		.filter(|usage| use_item_imports_symbol_path(&usage.path, symbol, imported_path))
+		.map(|usage| {
+			let (qualified, rewritten) =
+				import004_removal_fix_plan(ctx, usage.item, &usage.path, symbol)?;
 
-			break;
-		};
-
-		use_item_plans.push((use_item_analysis.item, qualified_symbol_path, rewritten_use_path));
-	}
-
-	Some((fixable && !use_item_plans.is_empty(), type_rewrites, value_rewrites, use_item_plans))
+			Some((usage.item, qualified, rewritten))
+		})
+		.collect::<Option<Vec<_>>>()
+		.unwrap_or_default()
 }
 
 fn import009_equivalent_qualified_paths<'a>(
@@ -1013,7 +1044,7 @@ fn import004_free_fn_fix_plan(
 			&parent_module_path,
 			&module_symbol,
 		) {
-			return None;
+			return Some((default_qualified_symbol_path, rewritten_use_path_without_symbol));
 		}
 		if import004_use_path_imports_parent_module(&planned.path, &parent_module_path) {
 			if !planned.conditions.is_empty()
@@ -1026,13 +1057,15 @@ fn import004_free_fn_fix_plan(
 		}
 	}
 
-	let (_, rewritten_use_path_with_parent_module) = import004_fix_plan_with_parent_module(
+	let Some((_, rewritten_use_path_with_parent_module)) = import004_fix_plan_with_parent_module(
 		ctx,
 		path,
 		symbol,
 		&parent_module_path,
 		&module_access_plan.access_path,
-	)?;
+	) else {
+		return Some((default_qualified_symbol_path, rewritten_use_path_without_symbol));
+	};
 	let rewritten_use_path = if module_access_plan.keep_parent_module_import {
 		rewritten_use_path_with_parent_module
 	} else {
@@ -1098,23 +1131,6 @@ fn import004_preferred_module_access_plan(
 	}
 
 	for item in &ctx.top_items {
-		let Some(other_path) = item.use_path.clone().or_else(|| paths::extract_use_path(ctx, item))
-		else {
-			if item.kind != TopKind::Use
-				&& item
-					.name
-					.as_deref()
-					.is_some_and(|name| syntax::is_same_ident(name, module_symbol))
-			{
-				return None;
-			}
-
-			continue;
-		};
-		let is_current_item = current_item.is_some_and(|current_item| {
-			paths::use_item_lock_key(item) == paths::use_item_lock_key(current_item)
-		});
-
 		if item.kind != TopKind::Use {
 			if item.name.as_deref().is_some_and(|name| syntax::is_same_ident(name, module_symbol)) {
 				return None;
@@ -1122,6 +1138,12 @@ fn import004_preferred_module_access_plan(
 
 			continue;
 		}
+
+		let Some(other_path) = paths::extract_use_path(ctx, item) else { continue };
+		let is_current_item = current_item.is_some_and(|current| {
+			paths::use_item_lock_key(item) == paths::use_item_lock_key(current)
+		});
+
 		if import004_use_path_imports_parent_module(&other_path, &compact_parent_module_path) {
 			let conditions = import_conditions(item);
 			let current_conditions = current_item.map(import_conditions).unwrap_or_default();

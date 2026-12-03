@@ -735,3 +735,74 @@ fn sample() {
 	assert!(!violations.iter().any(|v| v.rule == "RUST-STYLE-GENERICS-003"));
 	assert!(!edits.iter().any(|e| e.rule == "RUST-STYLE-GENERICS-003"));
 }
+
+#[test]
+fn tracing_messages_use_rust_tokens_and_report_each_format_once() {
+	let source = r##"fn sample() {
+        tracing::info!(target: "storage", count = f(1, 2), "ready");
+        tracing::info!(count = 2, "literal {{braces}}");
+        tracing::info!(target: "queue", count = 2, r#"size {}"#, 2);
+        tracing::info!(count = 2, "size {count}");
+        tracing::info!("key" = "{}", "ready");
+    }"##;
+	let ctx = shared::read_file_context_from_text(Path::new("events.rs"), source.to_owned())
+		.expect("Read context.")
+		.expect("Parse source.");
+	let (found, _) = rules::collect_violations(&ctx, false);
+
+	assert_eq!(
+		found.iter().filter(|v| v.rule == "RUST-STYLE-LOG-002").map(|v| v.line).collect::<Vec<_>>(),
+		[4, 5]
+	);
+}
+
+#[test]
+fn expect_messages_are_literals_and_test_rules_share_attribute_detection() {
+	let source = r#"fn caller() { missing().expect(message("inner")); }
+#[tokio::test] async fn sample() { missing().unwrap(); }
+#[cfg(test)] mod _test {
+    use crate::Dependency as _;
+    use crate::Named;
+}
+"#;
+	let ctx = shared::read_file_context_from_text(Path::new("handler.rs"), source.to_owned())
+		.expect("Read context.")
+		.expect("Parse source.");
+	let (found, _) = rules::collect_violations(&ctx, false);
+
+	for (rule, line) in
+		[("RUST-STYLE-RUNTIME-002", 1), ("RUST-STYLE-TEST-001", 2), ("RUST-STYLE-TEST-002", 5)]
+	{
+		assert!(found.iter().any(|v| v.rule == rule && v.line == line), "{found:?}");
+	}
+
+	assert!(!found.iter().any(|v| v.rule == "RUST-STYLE-RUNTIME-001"));
+}
+
+#[test]
+fn conditional_imports_only_report_established_conflicts() {
+	for (source, count) in [
+		("#[cfg(unix)] use unix::Client;\n#[cfg(windows)] use windows::Client;", 0),
+		("#[cfg(unix)] use a::Client;\n#[cfg(unix)] use b::Client;", 2),
+		("use a::Client;\nuse a::{Client, Another};", 0),
+		(
+			"// vstyle:off RUST-STYLE-IMPORT-004\n#[cfg(test)] mod tests {\nuse one::Client;\nuse two::Client;\n}",
+			0,
+		),
+	] {
+		let ctx = shared::read_file_context_from_text(Path::new("client.rs"), source.to_owned())
+			.expect("Read context.")
+			.expect("Parse source.");
+		let (found, _) = rules::collect_violations(&ctx, false);
+
+		assert_eq!(
+			found
+				.iter()
+				.filter(|v| v.rule == "RUST-STYLE-IMPORT-009"
+					&& v.message.starts_with("Ambiguous imported"))
+				.count(),
+			count,
+			"{source}\n{found:?}"
+		);
+	}
+}

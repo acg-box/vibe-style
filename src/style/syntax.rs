@@ -1,6 +1,8 @@
 use ra_ap_syntax::{
 	AstNode, Edition, SourceFile, SyntaxKind, SyntaxNode,
-	ast::{ConstParam, HasName, Path, PathSegment, TypeParam, Use, UseTree},
+	ast::{
+		Attr, CfgPredicate, ConstParam, HasName, Meta, Path, PathSegment, TypeParam, Use, UseTree,
+	},
 };
 
 pub(crate) struct UseBinding {
@@ -10,6 +12,13 @@ pub(crate) struct UseBinding {
 	pub(crate) alias: Option<String>,
 	pub(crate) is_glob: bool,
 	pub(crate) imports_self: bool,
+}
+
+pub(crate) fn is_test_only(mut attrs: impl Iterator<Item = Attr>) -> bool {
+	attrs.any(|attr| {
+		matches!(attr.meta(), Some(Meta::CfgMeta(cfg))
+		if cfg.cfg_predicate().is_some_and(|predicate| cfg_without_test(predicate) == Some(false)))
+	})
 }
 
 pub(crate) fn generic_parameter_names(node: &SyntaxNode) -> impl Iterator<Item = String> {
@@ -105,6 +114,43 @@ pub(crate) fn collect_simple_path_segments(path: &Path, out: &mut Vec<PathSegmen
 	true
 }
 
+// Unknown platform and feature flags can take either value in a non-test build.
+fn cfg_without_test(predicate: CfgPredicate) -> Option<bool> {
+	match predicate {
+		CfgPredicate::CfgAtom(atom) => {
+			if atom.eq_token().is_none()
+				&& atom.ident_token().is_some_and(|name| name.text() == "test")
+			{
+				return Some(false);
+			}
+
+			atom.true_token().map(|_| true).or_else(|| atom.false_token().map(|_| false))
+		},
+		CfgPredicate::CfgComposite(list) => {
+			let operator = list.keyword()?;
+			let mut parts = list.cfg_predicates().map(cfg_without_test);
+			let decisive = match operator.text() {
+				"all" => false,
+				"any" => true,
+				"not" => return parts.next()?.map(|value| !value),
+				_ => return None,
+			};
+			let mut result = Some(!decisive);
+
+			for value in parts {
+				if value == Some(decisive) {
+					return value;
+				}
+				if value.is_none() {
+					result = None;
+				}
+			}
+
+			result
+		},
+	}
+}
+
 fn collect_use_bindings(
 	tree: &UseTree,
 	prefix: &[String],
@@ -158,4 +204,33 @@ fn collect_use_bindings(
 	});
 
 	Some(())
+}
+
+#[cfg(test)]
+mod cfg_tests {
+	use ra_ap_syntax::{
+		AstNode as _, Edition, SourceFile,
+		ast::{HasAttrs as _, Module},
+	};
+
+	#[test]
+	fn classifies_only_predicates_that_exclude_non_test_builds() {
+		for (predicate, expected) in [
+			("all(target_os = \"macos\", test)", true),
+			("any(all(test, unix), all(test, windows))", true),
+			("any(test, unix)", false),
+			("not(test)", false),
+			("not(not(test))", true),
+			("feature = \"test\"", false),
+		] {
+			let parsed = SourceFile::parse(
+				&format!("#[cfg({predicate})] mod example {{}}"),
+				Edition::CURRENT,
+			);
+			let module =
+				parsed.tree().syntax().children().find_map(Module::cast).expect("Parse module.");
+
+			assert_eq!(super::is_test_only(module.attrs()), expected, "{predicate}");
+		}
+	}
 }

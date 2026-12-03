@@ -1,7 +1,7 @@
 use crate::style::{
 	bindings, file, generics, impls, imports, module, quality,
-	shared::{Edit, FileContext, Violation},
-	spacing, test_modules, types,
+	shared::{self, Edit, FileContext, StyleLanguage, Violation},
+	spacing, types,
 };
 
 pub(super) fn collect_violations(
@@ -25,15 +25,16 @@ pub(super) fn collect_filtered_violations(
 	with_import_shortening: bool,
 	with_binding_rewrites: bool,
 ) -> (Vec<Violation>, Vec<Edit>) {
+	let return_edits = with_fixes;
+	let with_fixes = with_fixes || !ctx.ignores.is_empty();
 	let mut violations = Vec::new();
 	let mut edits = Vec::new();
 
-	file::check_mod_rs(ctx, &mut violations);
+	shared::check_flat_module_file(&ctx.path, StyleLanguage::Rust, &mut violations);
 
 	if with_binding_rewrites {
 		file::check_error_rs_no_use(ctx, &mut violations, &mut edits, with_fixes);
 		bindings::check_let_mut_reorder(ctx, &mut violations, &mut edits, with_fixes);
-		test_modules::check_test_module_super_glob(ctx, &mut edits, with_fixes);
 		imports::check_import_rules(
 			ctx,
 			&mut violations,
@@ -49,13 +50,20 @@ pub(super) fn collect_filtered_violations(
 	module::check_module_order(ctx, &mut violations, &mut edits, with_fixes);
 	impls::check_impl_adjacency(ctx, &mut violations, &mut edits, with_fixes);
 	impls::check_impl_rules(ctx, &mut violations, &mut edits, with_fixes);
-	impls::check_inline_trait_bounds(ctx, &mut violations);
+	generics::check_inline_trait_bounds(ctx, &mut violations, &mut edits, with_fixes);
 	quality::check_logging_quality(ctx, &mut violations);
-	quality::check_expect_unwrap(ctx, &mut violations, &mut edits, with_fixes);
+	quality::check_expect_unwrap(ctx, &mut violations);
 	quality::check_numeric_literals(ctx, &mut violations, &mut edits, with_fixes);
-	quality::check_function_length(ctx, &mut violations);
+	quality::check_function_length(ctx, &mut violations, &mut edits, with_fixes);
 	spacing::check_vertical_spacing(ctx, &mut violations, &mut edits, with_fixes);
 	quality::check_test_rules(ctx, &mut violations);
+
+	ctx.ignores.filter_violations(&mut violations);
+	ctx.ignores.filter_edits(&mut edits, &mut violations, &ctx.line_starts);
+
+	if !return_edits {
+		edits.clear();
+	}
 
 	(violations, edits)
 }

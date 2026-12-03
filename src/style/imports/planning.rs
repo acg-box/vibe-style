@@ -42,30 +42,16 @@ pub(super) fn apply_use_item_rules(
 				continue;
 			}
 		}
-		if groups::apply_import002_normalization_rule(
+		if groups::apply_import013_normalization_rule(
 			ctx, violations, edits, emit_edits, item, path,
 		) {
 			import004_fixed_lines.insert(item.line);
 		}
-
-		let mut alias_rule_applied = false;
-
-		if aliases::apply_import003_trait_keep_alive_rule(
-			ctx, violations, edits, emit_edits, item, path,
-		) {
+		if aliases::check_trait_import_binding(ctx, violations, edits, emit_edits, item, path) {
 			import004_fixed_lines.insert(item.line);
-
-			alias_rule_applied = true;
 		}
-		if aliases::apply_import003_non_keep_alive_alias_rule(
-			ctx, violations, edits, emit_edits, item, path,
-		) {
+		if aliases::check_named_aliases(ctx, violations, edits, emit_edits, item, path) {
 			import004_fixed_lines.insert(item.line);
-
-			alias_rule_applied = true;
-		}
-		if !alias_rule_applied {
-			aliases::push_alias_violation_if_needed(ctx, violations, item, path);
 		}
 		if qualification::apply_import004_free_fn_macro_rule(
 			ctx,

@@ -2,7 +2,7 @@
 
 # vibe-style
 
-Check Rust style with syntax and semantic analysis, run read-only Swift checks, and apply validated Rust fixes.
+Check Rust and Swift source. Apply compiler-validated Rust fixes and Swift numeric formatting.
 
 [![License](https://img.shields.io/badge/License-GPLv3%20only-blue.svg)](https://spdx.org/licenses/GPL-3.0-only.html)
 [![Docs](https://img.shields.io/badge/docs-OpenWiki-blue)](openwiki/quickstart.md)
@@ -16,11 +16,9 @@ Check Rust style with syntax and semantic analysis, run read-only Swift checks, 
 
 ### Rust and Swift Style Checks
 
-- Check Rust module layout, imports, generics, types, logging, spacing, and tests with
-  36 stable `RUST-STYLE-*` rule IDs.
-- Run six read-only Swift checks in SwiftPM packages and mixed Cargo workspaces
-  with stable `SWIFT-STYLE-*` rule IDs.
-- Use `curate` to report violations, `tune` to apply supported Rust fixes, and
+- Check Rust module layout, imports, generics, types, logging, spacing, and tests.
+- Check Swift syntax in SwiftPM packages and mixed Cargo workspaces.
+- Use `curate` to report violations, `tune` to apply supported fixes, and
   `coverage` to list the implemented rules.
 - Select Cargo packages, workspace scope, and feature flags. Each Rust file belongs
   to its most specific workspace member. File discovery follows Git ignore rules
@@ -34,81 +32,97 @@ Check Rust style with syntax and semantic analysis, run read-only Swift checks, 
 
 **File structure**
 
-- `RUST-STYLE-FILE-001`: Do not use `mod.rs`; use flat module files.
+- `RUST-STYLE-FILE-001` — Use flat module files instead of `mod.rs`.
 
 **Module layout**
 
-- `RUST-STYLE-MOD-001`: Keep top-level item order as `mod`, `use`, `macro_rules!`, `type`, `const`, `static`, `trait`, `enum`, `struct`, `impl`, `fn`.
-- `RUST-STYLE-MOD-002`: Place `pub` items before non-`pub` items within the same kind. Visibility boundaries define separate batches and must be separated by exactly one blank line.
-- `RUST-STYLE-MOD-003`: Place non-`async` functions before `async` functions at the same visibility.
-- `RUST-STYLE-MOD-004`: Do not document modules with outer doc comments on the `mod` declaration; place module docs inside the module with `//!`.
-- `RUST-STYLE-MOD-005`: Keep each type adjacent to related `impl` blocks, with no blank line between the type and its first `impl`.
-- `RUST-STYLE-MOD-007`: In `#[cfg(test)] mod tests`, remove unused `use super::*;` keep-alive imports during `tune`.
+- `RUST-STYLE-MOD-001` — Keep top-level item order as `mod`, `use`, `macro_rules!`, `type`, `const`, `static`, `trait`, `enum`, `struct`, `impl`, `fn`.
+- `RUST-STYLE-MOD-003` — Place non-`async` functions before `async` functions at the same visibility.
+- `RUST-STYLE-MOD-004` — Place module documentation inside the module with `//!`.
+- `RUST-STYLE-MOD-005` — Keep each type adjacent to its first `impl`, with no blank line between them.
+- `RUST-STYLE-MOD-008` — Place public items before non-public items of the same kind.
 
 **Imports and paths**
 
-- `RUST-STYLE-IMPORT-001`: Group imports in this order: standard library, third-party, self/workspace/local-module roots.
-- `RUST-STYLE-IMPORT-002`: Use exactly one blank line between groups; do not use import-group header comments; normalize `use a::{b, b::c}` to `use a::{b::{self, c}}`.
-- `RUST-STYLE-IMPORT-003`: Do not alias imports, except `as _` keep-alive imports. Trait imports used only for method resolution must use `as _`.
-- `RUST-STYLE-IMPORT-004`: Do not import free functions or macros into scope; use qualified paths. If imported symbols are ambiguous, use fully qualified paths.
-- `RUST-STYLE-IMPORT-005`: In `error.rs`, do not add `use` imports.
-- `RUST-STYLE-IMPORT-006`: Keep `use` items only at file top level or module top level.
-- `RUST-STYLE-IMPORT-007`: Do not use glob imports (`use ...::*` or equivalent). Use explicit imports only.
-- `RUST-STYLE-IMPORT-008`: For non-function, non-macro symbols in type paths and `#[derive(...)]` attributes, prefer unqualified usage with `use` imports when unambiguous; keep fully qualified paths when ambiguous.
-- `RUST-STYLE-IMPORT-009`: If a symbol is both imported and also used via other qualified type paths, stop importing that symbol and use fully qualified paths consistently.
-- `RUST-STYLE-IMPORT-010`: Do not use `super` or `self` import prefixes. Rewrite `super` imports to crate-absolute imports (`use crate::...`) when module depth allows it, and rewrite `self::...` imports to direct module paths.
-- `RUST-STYLE-IMPORT-011`: Order `#[derive(...)]` entries like imports: `std`/`core`/`alloc` first, then third-party derives, then workspace derives; alphabetize within each group.
-- `RUST-STYLE-IMPORT-012`: Do not add crate keep-alive imports `use dep as _;` unless another path in the same package uses that crate.
+- `RUST-STYLE-IMPORT-001` — Group standard-library imports first, third-party imports second, and local or workspace imports last.
+- `RUST-STYLE-IMPORT-002` — Separate import groups with one blank line. Keep each group compact and omit group headers.
+- `RUST-STYLE-IMPORT-004` — Use qualified paths for free functions and macros.
+- `RUST-STYLE-IMPORT-005` — In `error.rs`, do not add `use` imports.
+- `RUST-STYLE-IMPORT-006` — Keep `use` items only at file top level or module top level.
+- `RUST-STYLE-IMPORT-007` — Use explicit imports. Expand a glob when its bindings are known. Remove an unused private `use super::*` from a test-only `tests` module.
+- `RUST-STYLE-IMPORT-008` — For non-function, non-macro symbols in type paths and `#[derive(...)]` attributes, prefer unqualified usage with `use` imports when unambiguous. Keep fully qualified paths when ambiguous.
+- `RUST-STYLE-IMPORT-009` — Qualify conflicting bindings and mixed references to different paths with the same name. Preserve an ambiguous import when its intended target cannot be resolved.
+- `RUST-STYLE-IMPORT-010` — Use crate-absolute paths for parent-module imports when the module owner is known.
+- `RUST-STYLE-IMPORT-011` — Order `#[derive(...)]` entries like imports: `std`/`core`/`alloc` first, then third-party derives, then workspace derives; alphabetize within each group.
+- `RUST-STYLE-IMPORT-012` — Do not add crate keep-alive imports `use dep as _;` unless another path in the same package uses that crate.
+- `RUST-STYLE-IMPORT-013` — Normalize nested import trees and group local module re-exports. For example, write `use a::{b::{self, c}}` for `use a::{b, b::c}`.
+- `RUST-STYLE-IMPORT-014` — Remove named import aliases when their uses can be qualified safely. For an unconditional private alias of a crate module, tune can qualify references in child files before it removes the alias from its owner. It keeps files shared by different targets unchanged for this rewrite.
+- `RUST-STYLE-IMPORT-015` — Use `as _` for traits needed only for method resolution and a named import for traits referenced by name.
 
 **Types and generics**
 
-- `RUST-STYLE-IMPL-001`: Use `Self` instead of concrete type names in `impl` method signatures.
-- `RUST-STYLE-IMPL-003`: Keep `impl` blocks contiguous and ordered as inherent, standard-library traits, third-party traits, then workspace-member traits.
-- `RUST-STYLE-GENERICS-001`: Move trait bounds to `where`; do not use inline bounds.
-- `RUST-STYLE-GENERICS-002`: Remove unnecessary turbofish when the type is already explicit in a `let` binding.
-- `RUST-STYLE-GENERICS-003`: Canonicalize turbofish paths to `Type::<Args>::Assoc` form.
-- `RUST-STYLE-TYPE-001`: Do not add type aliases that are only pure renames.
-- `RUST-STYLE-LET-001`: Place immutable `let` bindings before mutable ones when the reorder is semantically safe.
+- `RUST-STYLE-IMPL-001` — Use `Self` for the concrete implementing type in method signatures.
+- `RUST-STYLE-IMPL-004` — Keep implementations for the same type contiguous.
+- `RUST-STYLE-IMPL-005` — Order those implementations by origin. Inherent implementations come first, followed by standard-library, third-party, and local or workspace traits.
+- `RUST-STYLE-GENERICS-001` — Move inline type parameter bounds to a `where` clause. Rust `tune` can move unconditional bounds in function signatures.
+- `RUST-STYLE-GENERICS-002` — Remove unnecessary turbofish when the type is already explicit in a `let` binding.
+- `RUST-STYLE-GENERICS-003` — Canonicalize turbofish paths to `Type::<Args>::Assoc` form.
+- `RUST-STYLE-TYPE-001` — Do not add type aliases that are only pure renames.
+- `RUST-STYLE-LET-001` — Place immutable `let` bindings before mutable ones when the reorder is semantically safe.
 
 **Logging and runtime safety**
 
-- `RUST-STYLE-LOG-002`: Use structured logging fields and complete-sentence log messages.
-- `RUST-STYLE-RUNTIME-001`: Do not use `unwrap()` in non-test code.
-- `RUST-STYLE-RUNTIME-002`: `expect()` must use a clear, user-actionable string literal message.
+- `RUST-STYLE-LOG-002` — Use structured fields for dynamic values in `tracing` events. The check detects format placeholders in the message.
+- `RUST-STYLE-RUNTIME-001` — Do not use `unwrap()` in non-test code.
+- `RUST-STYLE-RUNTIME-002` — Supply a nonempty string literal to `expect()` in non-test code.
 
 **Numeric literals**
 
-- `RUST-STYLE-NUM-001`: Separate numeric literal suffixes with an underscore (for example, `10_f32`).
-- `RUST-STYLE-NUM-002`: Use underscore grouping for integers with more than three digits.
+- `RUST-STYLE-NUM-001` — Separate numeric literal suffixes with an underscore (for example, `10_f32`).
+- `RUST-STYLE-NUM-002` — Group unseparated decimal integer parts longer than three digits. The integer part of a decimal float follows the same rule.
 
 **Readability and spacing**
 
-- `RUST-STYLE-READ-002`: Keep functions at or under 120 lines.
-- `RUST-STYLE-SPACE-003`: Do not insert blank lines within the same statement type. Use exactly one blank line between different statement types. Keep constant declaration groups compact only within the same visibility batch.
-- `RUST-STYLE-SPACE-004`: Insert exactly one blank line before each `return` and before final tail expressions unless the body is a single expression.
+- `RUST-STYLE-READ-002` — Limit Rust function bodies to 120 lines of code. Exclude the signature, the outer braces, blank lines, and comment-only lines. Count all lines of a multiline literal. Rust tune can move self-contained terminal conditional branches and match arms with string or qualified constant patterns into private helpers. It selects the largest eligible branches first and makes the edit only when all resulting bodies fit the limit.
+- `RUST-STYLE-SPACE-003` — Do not insert blank lines within the same statement type. Use exactly one blank line between different statement types. Keep constant declaration groups compact only within the same visibility batch.
+- `RUST-STYLE-SPACE-004` — Insert one blank line before a return or final tail expression in a multi-statement body.
+- `RUST-STYLE-SPACE-005` — Separate visibility batches of the same item kind with one blank line.
 
 **Tests**
 
-- `RUST-STYLE-TEST-001`: Use descriptive `snake_case` test names.
-- `RUST-STYLE-TEST-002`: Reserve `#[cfg(test)] mod _test` for keep-alive imports only.
+- `RUST-STYLE-TEST-001` — Use descriptive `snake_case` test names.
+- `RUST-STYLE-TEST-002` — Reserve `#[cfg(test)] mod _test` for anonymous keep-alive imports (`as _`).
 
-**Swift first batch**
+**Swift**
 
-- `SWIFT-STYLE-FILE-001`: Do not use `mod.swift`; use flat Swift entry files.
-- `SWIFT-STYLE-IMPORT-004`: Do not import individual Swift symbols; import modules instead.
-- `SWIFT-STYLE-TYPE-001`: Do not add `typealias` declarations that are only pure renames.
-- `SWIFT-STYLE-RUNTIME-001`: Do not use force unwraps, force casts, or `try!` in non-test Swift code.
-- `SWIFT-STYLE-NUM-002`: Use underscore grouping for integers with more than three digits.
-- `SWIFT-STYLE-READ-002`: Keep functions at or under 120 lines.
+- `SWIFT-STYLE-FILE-001` — Use flat Swift entry files instead of `mod.swift`.
+- `SWIFT-STYLE-IMPORT-004` — Import Swift modules instead of individual symbols.
+- `SWIFT-STYLE-TYPE-001` — Report simple and module-qualified type renames.
+- `SWIFT-STYLE-RUNTIME-002` — Report postfix force unwraps in non-test code.
+- `SWIFT-STYLE-RUNTIME-003` — Report forced casts (`as!`) in non-test code.
+- `SWIFT-STYLE-RUNTIME-004` — Report forced try expressions (`try!`) in non-test code.
+- `SWIFT-STYLE-NUM-002` — Apply the same decimal integer-part grouping rule as Rust.
+- `SWIFT-STYLE-READ-002` — Apply the same 120-code-line function body limit as Rust.
 
-The governing Swift applicability map lives in `openwiki/specifications/swift-style-rule-applicability.md`.
+Swift rules use the Swift syntax tree. The checks include expressions inside string interpolations and exclude comment text and literal text.
+
+**How related Rust rules interact**
+
+| Rules | Responsibility |
+| --- | --- |
+| `IMPORT-001`, `IMPORT-002`, `IMPORT-013` | The first two rules check import order and spacing. One layout edit can fix both. The third changes the structure inside a use tree. |
+| `IMPORT-014`, `IMPORT-015`, `IMPORT-004` | Check named aliases, anonymous trait bindings, and callable qualification independently. |
+| `IMPORT-008`, `IMPORT-009` | Shorten an unambiguous path when the rule permits it. Check for competing bindings before reporting ambiguity. A public re-export can have callers outside the file. |
+| `MOD-005`, `IMPL-004`, `IMPL-005` | Place the first implementation next to its type. Keep the implementations for that type together and in trait order. |
+| `READ-002`, `SPACE-003`, `SPACE-004` | Measure Rust body code independently of the blank lines used to separate statements and tail expressions. |
 
 </details>
 
 ## Status
 
 The Rust checker supports syntax analysis, semantic validation, and automatic fixes.
-Swift checks are read-only. In a pure SwiftPM project, vstyle finds the enclosing
+Swift `tune` groups decimal digits in numeric tokens. The other Swift rules report findings for review.
+In a pure SwiftPM project, vstyle finds the enclosing
 `Package.swift` and scans Swift files, including untracked sources. It respects
 Git ignore patterns and skips SwiftPM build output. Cargo package and feature
 options apply to Cargo workspaces.
@@ -191,6 +205,39 @@ cargo binstall vibe-style
 
 ### Configuration
 
+#### Scoped exceptions
+
+Put a rule ID after `// vstyle:off` on a separate line. Put `// vstyle:on`
+with the same ID after the exception. An open exception extends to the end
+of the file. To exclude a function, put the opening directive before its
+attributes and the closing directive after its body. Each directive applies
+to the selected rule in either language. Use `vstyle coverage` for the active
+IDs. Existing selectors continue to work in the marked region.
+
+| Existing selector | Checks selected |
+| --- | --- |
+| `RUST-STYLE-MOD-002` | Visibility order (`MOD-008`) and visibility spacing (`SPACE-005`) |
+| `RUST-STYLE-MOD-007` | Glob imports (`IMPORT-007`) |
+| `RUST-STYLE-IMPORT-002` | Import group layout and import tree normalization (`IMPORT-013`) |
+| `RUST-STYLE-IMPORT-003` | Named aliases (`IMPORT-014`) and anonymous trait imports (`IMPORT-015`) |
+| `RUST-STYLE-IMPORT-004` | Callable imports and the conflicting-import diagnostics now reported by `IMPORT-009` |
+| `RUST-STYLE-IMPL-003` | Implementation contiguity (`IMPL-004`) and trait order (`IMPL-005`) |
+| `SWIFT-STYLE-RUNTIME-001` | Force unwrap (`RUNTIME-002`), forced cast (`RUNTIME-003`), and forced try (`RUNTIME-004`) |
+
+```rust
+// vstyle:off RUST-STYLE-READ-002
+fn upstream_symbol_table(name: &str) -> Option<char> {
+    // Keep the table in upstream order.
+    todo!()
+}
+// vstyle:on RUST-STYLE-READ-002
+```
+
+`curate` omits matching findings in the marked lines. Rust `tune` preserves
+the markers and skips matching edits. If an import rule needs to edit a binding
+and its references together, an exception that blocks part of that plan skips
+the rule's combined edits for the file.
+
 #### Runtime Settings
 
 Rules are built into the checker. There is no user configuration file.
@@ -198,11 +245,13 @@ Rules are built into the checker. There is no user configuration file.
 
 Set `VSTYLE_MAX_IMPORT_SUGGESTION_ROUNDS` to control the number of missing-import
 suggestion rounds during Rust fixes. The default is `2`. A larger value can require
-more `cargo check --message-format=json` runs.
+more `cargo check --message-format=json` runs. Recovery applies a missing import only
+when the compiler gives one distinct insertion for that error. It skips competing
+paths and suggestions that also require other edits.
 
-Tune plans rewrites per package and validates each batch with the original
-package and feature selection. If a batch fails, tune retries its packages
-individually to recover valid edits. Cargo owns the build cache and checks source,
+Rust `tune` plans rewrites per package and validates each batch with the original
+package and feature selection. If a batch fails, tune splits it into smaller groups
+to isolate the failing package and recover valid edits. Cargo owns the build cache and checks source,
 manifest, dependency, and build-script changes before it reuses compiler results.
 vstyle does not store compiler output in a separate persistent cache.
 
@@ -214,6 +263,9 @@ vstyle curate --language rust --workspace
 
 # Check Swift style without changing files.
 vstyle curate --language swift --workspace
+
+# Group Swift numeric literals and report remaining findings.
+vstyle tune --language swift --workspace
 
 # Apply supported Rust fixes, then fail if violations remain.
 vstyle tune --language rust --workspace --strict
@@ -307,7 +359,7 @@ cargo make bench-semantic-vstyle
 
 The release harness builds the local `final-release` binary and measures a temporary
 source snapshot of `HEAD`. Commit source changes before using it to measure those changes.
-The release harness also measures 256 leaf modules, 256 documentation directories,
+The release harness also measures 256 leaf modules, 256 documentation directories, 500 calls to the same qualified function,
 and groups of 32 and 128 imported types shared with a child module.
 The semantic harness uses a fixture that requires semantic validation and measures
 cold and warm Cargo builds. Both runs invoke Cargo. A no-op self-check does not measure

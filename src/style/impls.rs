@@ -2,14 +2,13 @@ use std::collections::{HashMap, HashSet};
 
 use ra_ap_syntax::{
 	AstNode, TextRange,
-	ast::{AssocItem, GenericParam, GenericParamList, HasModuleItem, HasTypeBounds, Item},
+	ast::{AssocItem, HasModuleItem, Item},
 };
 use regex::Regex;
 
 use crate::style::{
+	imports,
 	shared::{self, Edit, FileContext, TopKind, Violation},
-	syntax,
-	workspace::WORKSPACE_IMPORT_ROOTS,
 };
 
 pub(crate) fn check_impl_adjacency(
@@ -132,30 +131,6 @@ pub(crate) fn check_impl_rules(
 	}
 }
 
-pub(crate) fn check_inline_trait_bounds(ctx: &FileContext, violations: &mut Vec<Violation>) {
-	for item in ctx.source_file.syntax().descendants().filter_map(GenericParamList::cast) {
-		for param in item.generic_params() {
-			if let GenericParam::TypeParam(type_param) = param
-				&& type_param.type_bound_list().is_some()
-			{
-				let line = shared::line_from_offset(
-					&ctx.line_starts,
-					usize::from(type_param.syntax().text_range().start()),
-				);
-
-				shared::push_violation(
-					violations,
-					ctx,
-					line,
-					"RUST-STYLE-GENERICS-001",
-					"Inline trait bounds are not allowed. Move bounds into a where clause.",
-					false,
-				);
-			}
-		}
-	}
-}
-
 fn collect_type_indices(ctx: &FileContext) -> HashMap<String, usize> {
 	let mut type_indices = HashMap::new();
 
@@ -195,12 +170,15 @@ fn check_impl_contiguity_and_order(
 	emit_edits: bool,
 	impl_by_target: &HashMap<String, Vec<usize>>,
 ) {
-	let trait_order_hints = collect_impl_trait_order_hints(ctx);
-	let local_trait_names = collect_local_trait_names(ctx);
-	let trait_ctx = (&trait_order_hints, &local_trait_names);
+	let mut local_names = imports::collect_local_module_roots(ctx);
+
+	local_names.extend(collect_local_trait_names(ctx));
+
+	let trait_order_hints = collect_impl_trait_order_hints(ctx, &local_names);
+	let trait_ctx = (&trait_order_hints, &local_names);
 
 	for (target, impl_indices) in impl_by_target {
-		check_target_impl_contiguous(ctx, violations, target, impl_indices);
+		check_target_impl_contiguous(ctx, violations, edits, emit_edits, target, impl_indices);
 		check_target_impl_order(
 			ctx,
 			violations,
@@ -216,27 +194,30 @@ fn check_impl_contiguity_and_order(
 fn check_target_impl_contiguous(
 	ctx: &FileContext,
 	violations: &mut Vec<Violation>,
+	edits: &mut Vec<Edit>,
+	emit_edits: bool,
 	target: &str,
 	impl_indices: &[usize],
 ) {
-	let first_impl = impl_indices[0];
-	let last_impl = *impl_indices.last().unwrap_or(&first_impl);
+	let Some(pair) = impl_indices.windows(2).find(|pair| pair[1] > pair[0] + 1) else { return };
+	let items = &ctx.top_items[pair[0] + 1..=pair[1]];
+	let mut order: Vec<_> = items.iter().collect();
 
-	for idx in first_impl..=last_impl {
-		let item = &ctx.top_items[idx];
+	order.rotate_right(1);
 
-		if item.kind != TopKind::Impl || item.impl_target.as_deref() != Some(target) {
-			shared::push_violation(
-				violations,
-				ctx,
-				item.line,
-				"RUST-STYLE-IMPL-003",
-				&format!("impl blocks for `{target}` must be contiguous."),
-				false,
-			);
+	let edit = shared::reorder_items(ctx, items, &order, "RUST-STYLE-IMPL-004");
 
-			break;
-		}
+	shared::push_violation(
+		violations,
+		ctx,
+		items[0].line,
+		"RUST-STYLE-IMPL-004",
+		&format!("impl blocks for `{target}` must be contiguous."),
+		edit.is_some(),
+	);
+
+	if emit_edits && let Some(edit) = edit {
+		edits.push(edit);
 	}
 }
 
@@ -253,7 +234,11 @@ fn check_target_impl_order(
 	let mut order_by_impl_index = HashMap::new();
 
 	for idx in impl_indices {
-		let order = classify_impl_trait_order(&ctx.top_items[*idx].raw, trait_ctx.0, trait_ctx.1);
+		let order = classify_impl_trait_order(
+			ctx.top_items[*idx].impl_trait.as_deref(),
+			trait_ctx.0,
+			trait_ctx.1,
+		);
 
 		order_values.push(order);
 		order_by_impl_index.insert(*idx, order);
@@ -282,7 +267,7 @@ fn check_target_impl_order(
 		violations,
 		ctx,
 		line,
-		"RUST-STYLE-IMPL-003",
+		"RUST-STYLE-IMPL-005",
 		&format!(
 			"impl block order for `{target}` must be inherent, std traits, third-party traits, then workspace-member traits."
 		),
@@ -353,7 +338,7 @@ fn build_impl_order_rewrite_edit(
 
 	replacement.push('\n');
 
-	Some(Edit { start, end, replacement, rule: "RUST-STYLE-IMPL-003" })
+	Some(Edit { start, end, replacement, rule: "RUST-STYLE-IMPL-005" })
 }
 
 fn check_type_impl_adjacency(
@@ -579,46 +564,23 @@ fn replace_param_self_types(signature_text: &str, re: &Regex) -> String {
 }
 
 fn classify_impl_trait_order(
-	raw: &str,
-	trait_order_hints: &HashMap<String, HashSet<usize>>,
-	local_trait_names: &HashSet<String>,
+	path: Option<&str>,
+	hints: &HashMap<String, HashSet<usize>>,
+	local_names: &HashSet<String>,
 ) -> usize {
-	let header = shared::strip_string_and_line_comment(raw, false).0;
-	let Some((left, _right)) = header.split_once(" for ") else {
-		return 0;
-	};
-	let mut trait_part =
-		left.split_once("impl").map(|(_, right)| right.trim().to_owned()).unwrap_or_default();
+	let Some(path) = path else { return 0 };
+	let name = path.split('<').next().unwrap_or(path).trim();
 
-	if trait_part.starts_with('<')
-		&& let Some((_, after)) = trait_part.split_once('>')
+	if !name.contains("::")
+		&& !local_names.contains(name)
+		&& let Some(origins) = hints.get(name)
+		&& origins.len() == 1
+		&& let Some(order) = origins.iter().next()
 	{
-		trait_part = after.trim().to_owned();
+		return *order;
 	}
 
-	let trait_name = trait_part.split(['<', ' ', '{']).next().unwrap_or_default().trim();
-
-	if trait_name.starts_with("std::")
-		|| trait_name.starts_with("core::")
-		|| trait_name.starts_with("alloc::")
-	{
-		1
-	} else if !trait_name.contains("::") && local_trait_names.contains(trait_name) {
-		3
-	} else if !trait_name.contains("::")
-		&& let Some(hints) = trait_order_hints.get(trait_name)
-		&& hints.len() == 1
-	{
-		*hints.iter().next().unwrap_or(&2)
-	} else if trait_name.starts_with("crate::")
-		|| trait_name.starts_with("self::")
-		|| trait_name.starts_with("super::")
-		|| trait_name.starts_with("elf_")
-	{
-		3
-	} else {
-		2
-	}
+	imports::use_origin(name, local_names) + 1
 }
 
 fn collect_local_trait_names(ctx: &FileContext) -> HashSet<String> {
@@ -637,7 +599,10 @@ fn collect_local_trait_names(ctx: &FileContext) -> HashSet<String> {
 	names
 }
 
-fn collect_impl_trait_order_hints(ctx: &FileContext) -> HashMap<String, HashSet<usize>> {
+fn collect_impl_trait_order_hints(
+	ctx: &FileContext,
+	local_names: &HashSet<String>,
+) -> HashMap<String, HashSet<usize>> {
 	let mut hints: HashMap<String, HashSet<usize>> = HashMap::new();
 
 	for item in &ctx.top_items {
@@ -645,44 +610,13 @@ fn collect_impl_trait_order_hints(ctx: &FileContext) -> HashMap<String, HashSet<
 			continue;
 		}
 
-		let Some(path) =
-			item.use_path.clone().or_else(|| extract_use_path_from_item_text(&item.raw))
-		else {
-			continue;
-		};
-		let Some(root) = path.split("::").next() else {
-			continue;
-		};
-		let root = syntax::normalize_ident(root.trim());
-		let order = if matches!(root, "std" | "core" | "alloc") {
-			1
-		} else if matches!(root, "crate" | "self" | "super")
-			|| WORKSPACE_IMPORT_ROOTS.contains(root)
-			|| WORKSPACE_IMPORT_ROOTS.contains(&root.replace('-', "_"))
-		{
-			3
-		} else {
-			2
-		};
+		let Some(path) = item.use_path.as_deref() else { continue };
+		let order = imports::use_origin(path, local_names) + 1;
 
-		for symbol in imported_symbols_from_use_path(&path) {
+		for symbol in imports::imported_symbols_from_use_path(path) {
 			hints.entry(symbol).or_default().insert(order);
 		}
 	}
 
 	hints
-}
-
-fn extract_use_path_from_item_text(text: &str) -> Option<String> {
-	syntax::find_use_path_range(text)
-		.and_then(|(start, end)| text.get(start..end).map(|s| s.trim().to_owned()))
-}
-
-fn imported_symbols_from_use_path(path: &str) -> Vec<String> {
-	syntax::parse_use_bindings(path)
-		.unwrap_or_default()
-		.into_iter()
-		.filter_map(|binding| binding.name)
-		.map(|name| syntax::normalize_ident(&name).to_owned())
-		.collect()
 }
