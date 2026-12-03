@@ -1,10 +1,10 @@
-use std::collections::HashSet;
+use std::{cmp::Reverse, collections::HashSet};
 
 use ra_ap_syntax::{
 	AstNode, SyntaxKind,
 	ast::{
-		self, AssocItemList, BlockExpr, Expr, Fn, HasAttrs, HasGenericParams, HasName, IdentPat,
-		Impl, ImplTraitType, LiteralKind, MacroCall, RefType,
+		self, AssocItemList, BlockExpr, ElseBranch, Expr, Fn, HasAttrs, HasGenericParams, HasName,
+		IdentPat, Impl, ImplTraitType, LiteralKind, MacroCall, RefType,
 	},
 };
 
@@ -14,9 +14,13 @@ use crate::style::{
 	syntax,
 };
 
-// A terminal match arm has the same return and ? target as the function.
-// A literal pattern introduces no bindings to pass to its helper.
-pub(crate) fn terminal_arm(ctx: &FileContext, function: &Fn, body_lines: usize) -> Option<Edit> {
+enum CallSite {
+	Arm { comma: bool },
+	Condition,
+}
+
+// A branch in tail position has the same return and ? target as the function.
+pub(crate) fn terminal_branch(ctx: &FileContext, function: &Fn, body_lines: usize) -> Option<Edit> {
 	if function.attrs().next().is_some()
 		|| function.generic_param_list().is_some()
 		|| function.where_clause().is_some()
@@ -64,7 +68,7 @@ pub(crate) fn terminal_arm(ctx: &FileContext, function: &Fn, body_lines: usize) 
 
 	let ret = return_type.map(|ret| ret.syntax().text().to_string()).unwrap_or_default();
 	let list = function.body()?.stmt_list()?;
-	let Expr::MatchExpr(dispatch) = list.tail_expr()? else { return None };
+	let tail = list.tail_expr()?;
 
 	// A locally declared type, use or macro can change name resolution when moved.
 	if list.statements().any(|stmt| {
@@ -77,89 +81,195 @@ pub(crate) fn terminal_arm(ctx: &FileContext, function: &Fn, body_lines: usize) 
 	let locals: HashSet<_> = function
 		.syntax()
 		.descendants()
-		.filter(|node| node.text_range().end() <= dispatch.syntax().text_range().start())
+		.filter(|node| node.text_range().end() <= tail.syntax().text_range().start())
 		.filter_map(IdentPat::cast)
 		.filter_map(|pat| pat.name())
 		.map(|name| syntax::normalize_ident(name.text()).to_owned())
 		.collect();
 	let name = function.name()?;
+	let selected = select_branches(
+		ctx,
+		&tail,
+		syntax::normalize_ident(name.text()),
+		&locals,
+		body_lines - FUNCTION_LINE_LIMIT,
+	)?;
+	let range = function.syntax().text_range();
+	let (start, end) = (usize::from(range.start()), usize::from(range.end()));
+	let indent = ctx.text[..start].rsplit('\n').next()?;
 
-	for arm in dispatch.match_arm_list()?.arms() {
-		let Some(Expr::BlockExpr(block)) = arm.expr() else { continue };
-		let Some(label) = arm.pat().and_then(literal_label) else { continue };
+	if !indent.trim().is_empty() {
+		return None;
+	}
 
-		if block.syntax().first_token()?.text() != "{"
-			|| arm.guard().is_some()
-			|| arm.attrs().next().is_some()
-			|| block.attrs().next().is_some()
-		{
-			continue;
-		}
+	let params = receiver.as_ref().map(|p| p.syntax().text().to_string()).unwrap_or_default();
+	let ret = if ret.is_empty() { ret } else { format!("{ret} ") };
+	let mut replacement = String::new();
+	let mut helpers = String::new();
+	let mut cursor = start;
 
-		let lines = quality::body_code_lines(ctx, &block.stmt_list()?);
+	for (block, helper, site) in selected {
+		let range = block.syntax().text_range();
 
-		if !(2..=FUNCTION_LINE_LIMIT).contains(&lines)
-			|| lines.saturating_sub(1) < body_lines.saturating_sub(FUNCTION_LINE_LIMIT)
-		{
-			continue;
-		}
+		replacement.push_str(&ctx.text[cursor..usize::from(range.start())]);
 
-		let helper = format!("{}_{label}", syntax::normalize_ident(name.text()));
-
-		if ctx.text.contains(&helper) || refers_to_locals(&block, &locals) {
-			continue;
-		}
-
-		let fn_range = function.syntax().text_range();
-		let arm_range = block.syntax().text_range();
-		let (start, end) = (usize::from(fn_range.start()), usize::from(fn_range.end()));
-		let (a, b) = (usize::from(arm_range.start()), usize::from(arm_range.end()));
-		let indent = ctx.text[..start].rsplit('\n').next()?;
-
-		if !indent.trim().is_empty() {
-			continue;
-		}
-
-		let params = receiver.as_ref().map(|p| p.syntax().text().to_string()).unwrap_or_default();
 		let call = if method {
 			format!("Self::{helper}({})", if receiver.is_some() { "self" } else { "" })
 		} else {
 			format!("{helper}()")
 		};
-		let comma = if arm.comma_token().is_none() { "," } else { "" };
-		let block_text = moved_block(&block, indent);
-		let replacement = format!(
-			"{}{call}{comma}{}\n\n{indent}fn {helper}({params}) {}{block_text}",
-			&ctx.text[start..a],
-			&ctx.text[b..end],
-			if ret.is_empty() { String::new() } else { format!("{ret} ") }
-		);
 
-		return Some(Edit { start, end, replacement, rule: "RUST-STYLE-READ-002" });
+		replacement.push_str(&match site {
+			CallSite::Condition => format!("{{ {call} }}"),
+			CallSite::Arm { comma: false } => format!("{call},"),
+			CallSite::Arm { comma: true } => call,
+		});
+
+		cursor = usize::from(range.end());
+
+		helpers.push_str(&format!(
+			"\n\n{indent}fn {helper}({params}) {ret}{}",
+			moved_block(&block, indent)
+		));
 	}
 
-	None
+	replacement.push_str(&ctx.text[cursor..end]);
+	replacement.push_str(&helpers);
+
+	Some(Edit { start, end, replacement, rule: "RUST-STYLE-READ-002" })
 }
 
-fn literal_label(pat: ast::Pat) -> Option<String> {
-	let lit = match pat {
-		ast::Pat::LiteralPat(lit) => lit,
-		ast::Pat::OrPat(or) => {
-			if !or.pats().all(|pat| matches!(pat, ast::Pat::LiteralPat(_))) {
-				return None;
+fn select_branches(
+	ctx: &FileContext,
+	tail: &Expr,
+	name: &str,
+	locals: &HashSet<String>,
+	mut needed: usize,
+) -> Option<Vec<(BlockExpr, String, CallSite)>> {
+	let mut candidates = Vec::new();
+
+	for (block, label, site) in branches(tail) {
+		if block.syntax().first_token()?.text() != "{" || block.attrs().next().is_some() {
+			continue;
+		}
+
+		let lines = quality::body_code_lines(ctx, &block.stmt_list()?);
+
+		if !(2..=FUNCTION_LINE_LIMIT).contains(&lines) {
+			continue;
+		}
+
+		let helper = format!("{}_{label}", name);
+
+		if ctx.text.contains(&helper)
+			|| refers_to_locals(&block, locals)
+			|| !ctx.modules.helper_name_available(&ctx.path, &helper)
+		{
+			continue;
+		}
+
+		candidates.push((lines, block, helper, site));
+	}
+
+	candidates.sort_by_key(|(lines, ..)| Reverse(*lines));
+
+	let mut names = HashSet::new();
+	let mut selected = Vec::new();
+
+	for (lines, block, helper, site) in candidates {
+		if names.insert(helper.clone()) {
+			selected.push((block, helper, site));
+
+			needed = needed.saturating_sub(lines - 1);
+
+			if needed == 0 {
+				break;
+			}
+		}
+	}
+
+	if needed != 0 {
+		return None;
+	}
+
+	selected.sort_by_key(|(block, ..)| block.syntax().text_range().start());
+
+	Some(selected)
+}
+
+fn branches(tail: &Expr) -> Vec<(BlockExpr, String, CallSite)> {
+	match tail {
+		Expr::MatchExpr(dispatch) => dispatch
+			.match_arm_list()
+			.into_iter()
+			.flat_map(|list| list.arms())
+			.filter_map(|arm| {
+				if arm.guard().is_some() || arm.attrs().next().is_some() {
+					return None;
+				}
+
+				let Expr::BlockExpr(block) = arm.expr()? else { return None };
+
+				Some((
+					block,
+					pattern_label(arm.pat()?)?,
+					CallSite::Arm { comma: arm.comma_token().is_some() },
+				))
+			})
+			.collect(),
+		Expr::IfExpr(branch) => {
+			let name = match branch.condition() {
+				Some(Expr::PathExpr(path)) =>
+					path.path().and_then(|p| p.segment()).and_then(|s| s.name_ref()),
+				Some(Expr::MethodCallExpr(call)) => call.name_ref(),
+				_ => None,
+			};
+			let Some(name) = name else { return Vec::new() };
+			let label = syntax::normalize_ident(name.text());
+			let mut branches = Vec::new();
+
+			if let Some(block) = branch.then_branch() {
+				branches.push((block, label.to_ascii_lowercase(), CallSite::Condition));
+			}
+			if let Some(ElseBranch::Block(block)) = branch.else_branch() {
+				branches.push((
+					block,
+					format!("not_{}", label.to_ascii_lowercase()),
+					CallSite::Condition,
+				));
 			}
 
-			let ast::Pat::LiteralPat(lit) = or.pats().next()? else { return None };
+			branches
+		},
+		_ => Vec::new(),
+	}
+}
 
-			lit
+fn pattern_label(pat: ast::Pat) -> Option<String> {
+	let label = match pat {
+		ast::Pat::PathPat(pat) => {
+			let path = pat.path()?;
+
+			path.qualifier()?;
+
+			syntax::normalize_ident(path.segment()?.name_ref()?.text()).to_owned()
+		},
+		ast::Pat::LiteralPat(pat) => {
+			let LiteralKind::String(lit) = pat.literal()?.kind() else { return None };
+
+			lit.value().ok()?.into_owned()
+		},
+		ast::Pat::OrPat(or) => {
+			let mut labels = or.pats().map(pattern_label);
+			let first = labels.next()??;
+
+			return labels.all(|label| label.is_some()).then_some(first);
 		},
 		_ => return None,
 	};
-	let LiteralKind::String(lit) = lit.literal()?.kind() else { return None };
-	let value = lit.value().ok()?;
 
-	(!value.is_empty() && value.bytes().all(|ch| ch.is_ascii_alphanumeric() || ch == b'_'))
-		.then(|| value.to_ascii_lowercase())
+	(!label.is_empty() && label.bytes().all(|ch| ch.is_ascii_alphanumeric() || ch == b'_'))
+		.then(|| label.to_ascii_lowercase())
 }
 
 fn refers_to_locals(block: &BlockExpr, locals: &HashSet<String>) -> bool {

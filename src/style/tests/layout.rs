@@ -1,4 +1,6 @@
-use std::path::Path;
+#[path = "../../../tests/support/fixture.rs"] mod fixture;
+
+use std::{fs, path::Path};
 
 use ra_ap_syntax::{Edition, SourceFile};
 
@@ -7,6 +9,7 @@ use crate::style::{
 	fixes, module, quality, rules,
 	shared::{self, Edit},
 };
+use fixture::Fixture;
 
 #[test]
 fn impl_fix_does_not_break_foreign_usage_paths() {
@@ -1089,22 +1092,41 @@ fn inline_visibility_gaps_have_one_owner_and_respect_scoped_exceptions() {
 fn extracting_an_arm_preserves_local_captures_and_ignored_regions() {
 	let padding = "            do_work();\n".repeat(30);
 	let other = (0..100).map(|i| format!("\"id{i}\" => (),\n")).collect::<String>();
+	let root = Fixture::new("arm-captures");
 
-	for extra in ["let field = 1;", "use crate::another::field;", ""] {
-		let directive = if extra.is_empty() { "// vstyle:off RUST-STYLE-READ-002\n" } else { "" };
+	fs::create_dir(root.join("src")).expect("Create sources.");
+
+	let path = root.join("src/lib.rs");
+
+	fs::write(
+		root.join("Cargo.toml"),
+		"[package]\nname='arm_captures'\nversion='0.1.0'\nedition='2024'\n",
+	)
+	.expect("Write manifest.");
+	fs::write(&path, "mod sibling;").expect("Write root.");
+	fs::write(root.join("src/sibling.rs"), "trait Other { fn dispatch_reserved(&self); }")
+		.expect("Write sibling.");
+
+	for (label, extra, directive, expected_manual, expected_fix) in [
+		("field", "let field = 1;", "", 1, false),
+		("field", "use crate::another::field;", "", 1, false),
+		("field", "", "// vstyle:off RUST-STYLE-READ-002\n", 0, false),
+		("field", "", "", 0, true),
+		("reserved", "", "", 1, false),
+	] {
 		let body = padding.replacen("do_work();", "read(field);", 1);
 		let text = format!(
-			"{directive}fn dispatch(key: &str) {{ {extra}\nmatch key {{\n{other}\"field\" => {{\n{body}}}\n_ => (),\n}}\n}}\n"
+			"{directive}fn dispatch(key: &str) {{ {extra}\nmatch key {{\n{other}\"{label}\" => {{\n{body}}}\n_ => (),\n}}\n}}\n"
 		);
-		let ctx = shared::read_file_context_from_text(Path::new("captures.rs"), text)
+		let ctx = shared::read_file_context_from_text(&path, text)
 			.expect("Parse source.")
 			.expect("Rust source.");
 		let (found, edits) = rules::collect_violations(&ctx, true);
 
-		assert!(!edits.iter().any(|e| e.rule == "RUST-STYLE-READ-002"));
+		assert_eq!(edits.iter().any(|e| e.rule == "RUST-STYLE-READ-002"), expected_fix);
 		assert_eq!(
 			found.iter().filter(|v| v.rule == "RUST-STYLE-READ-002" && !v.fixable).count(),
-			usize::from(!extra.is_empty())
+			expected_manual
 		);
 	}
 }

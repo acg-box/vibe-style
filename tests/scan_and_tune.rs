@@ -131,6 +131,15 @@ fn tune_extracts_an_independent_dispatch_arm_and_preserves_behavior() {
 	let source = format!(
 		"pub struct Counter(pub usize);\nimpl Counter {{\n    pub fn dispatch(&mut self, name: &str) -> Option<usize> {{\n        match name {{\n{cases}            \"increment\" => {{\n                if self.0 == 0 {{ return None; }}\n{steps}                Some(self.0)\n            }}\n            _ => None,\n        }}\n    }}\n}}\n#[test] fn retains_results() {{assert_eq!(Counter(0).dispatch(\"increment\"),None);assert_eq!(Counter(1).dispatch(\"increment\"),Some(21));assert_eq!(Counter(0).dispatch(\"id17\"),Some(17));}}\n"
 	);
+	let prefix = "    std::hint::black_box(1);\n".repeat(97);
+	let step = "        std::hint::black_box(2);\n".repeat(32);
+	let source = format!(
+		"{source}\npub enum Choice {{ Run, Skip }}\npub fn choose(choice: Choice) -> u8 {{\n{prefix}    match choice {{\n        Choice::Run => {{\n{step}            9\n        }}\n        Choice::Skip => 0,\n    }}\n}}\npub fn compute(enabled: bool) -> Option<u8> {{\n{prefix}    if enabled {{\n{step}        Some(Some(7)?)\n    }} else {{ None }}\n}}\n#[test] fn checks_branches() {{assert_eq!(choose(Choice::Run),9);assert_eq!(choose(Choice::Skip),0);assert_eq!(compute(true),Some(7));assert_eq!(compute(false),None);}}\n"
+	);
+	let many = "            std::hint::black_box(3);\n".repeat(60);
+	let source = format!(
+		"{source}\npub fn multiple(key: &str) -> u8 {{\n    match key {{\n        \"a\" => {{\n{many}            1\n        }}\n        \"b\" => {{\n{many}            2\n        }}\n        \"c\" => {{\n{many}            3\n        }}\n        _ => 0,\n    }}\n}}\n#[test] fn checks_multiple() {{assert_eq!([multiple(\"a\"),multiple(\"b\"),multiple(\"c\")],[1,2,3]);}}\n"
+	);
 
 	fs::write(root.join("src/lib.rs"), source).expect("Write source.");
 
@@ -150,7 +159,16 @@ fn tune_extracts_an_independent_dispatch_arm_and_preserves_behavior() {
 
 	let after = fs::read_to_string(root.join("src/lib.rs")).expect("Read rewritten source.");
 
-	assert!(after.contains("fn dispatch_increment("), "{after}");
+	for helper in [
+		"fn dispatch_increment(",
+		"fn compute_enabled(",
+		"fn choose_run(",
+		"fn multiple_a(",
+		"fn multiple_b(",
+	] {
+		assert!(after.contains(helper), "{after}");
+	}
+
 	assert!(
 		Command::new("cargo")
 			.current_dir(&root)

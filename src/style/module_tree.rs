@@ -78,6 +78,30 @@ impl ModuleIndex {
 		})
 	}
 
+	pub(crate) fn helper_name_available(&self, path: &Path, name: &str) -> bool {
+		self.lookup(path, |package, _| {
+			let names = package.helper_names.get_or_init(|| {
+				let mut names = HashSet::new();
+
+				for file in package.files.keys() {
+					let source = fs::read_to_string(file).ok()?;
+
+					names.extend(
+						source
+							.split(|c: char| c != '_' && !c.is_alphanumeric())
+							.filter(|word| word.contains('_'))
+							.map(str::to_owned),
+					);
+				}
+
+				Some(names)
+			});
+
+			names.as_ref().map(|names| !names.contains(name))
+		})
+		.unwrap_or(false)
+	}
+
 	fn contexts(&self, path: &Path) -> Option<BTreeSet<ModuleContext>> {
 		self.lookup(path, |package, file| package.files.get(file).cloned())
 	}
@@ -104,6 +128,7 @@ impl ModuleIndex {
 
 #[derive(Debug, Default)]
 struct PackageModules {
+	helper_names: OnceLock<Option<HashSet<String>>>,
 	files: BTreeMap<PathBuf, BTreeSet<ModuleContext>>,
 	targets: BTreeMap<PathBuf, TargetBindings>,
 }

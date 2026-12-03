@@ -229,7 +229,7 @@ pub(crate) fn check_function_length(
 		let count = body_code_lines(ctx, &body);
 
 		if count > FUNCTION_LINE_LIMIT {
-			let plan = extract::terminal_arm(ctx, &function, count)
+			let plan = extract::terminal_branch(ctx, &function, count)
 				.filter(|edit| !ctx.ignores.blocks_edit(edit, &ctx.line_starts));
 
 			shared::check_body_line_count(
