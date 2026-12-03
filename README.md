@@ -245,7 +245,9 @@ Rules are built into the checker. There is no user configuration file.
 
 Set `VSTYLE_MAX_IMPORT_SUGGESTION_ROUNDS` to control the number of missing-import
 suggestion rounds during Rust fixes. The default is `2`. A larger value can require
-more `cargo check --message-format=json` runs.
+more `cargo check --message-format=json` runs. Recovery applies a missing import only
+when the compiler gives one distinct insertion for that error. It skips competing
+paths and suggestions that also require other edits.
 
 Rust `tune` plans rewrites per package and validates each batch with the original
 package and feature selection. If a batch fails, tune splits it into smaller groups

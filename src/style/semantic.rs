@@ -1,5 +1,4 @@
 use std::{
-	cmp::Reverse,
 	collections::{BTreeMap, BTreeSet},
 	env, fs,
 	path::{Path, PathBuf},
@@ -19,10 +18,10 @@ const DEFAULT_MAX_IMPORT_SUGGESTION_ROUNDS: usize = 2;
 const MAX_IMPORT_SUGGESTION_ROUNDS_ENV: &str = "VSTYLE_MAX_IMPORT_SUGGESTION_ROUNDS";
 const HARD_MAX_IMPORT_SUGGESTION_ROUNDS: usize = 16;
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 struct ImportSuggestion {
-	line: usize,
-	imports: Vec<String>,
+	offset: usize,
+	insertion: String,
 }
 
 pub(crate) fn apply_semantic_fixes(
@@ -211,88 +210,64 @@ fn collect_missing_import_suggestions(output: &str) -> BTreeMap<PathBuf, Vec<Imp
 		let Some(message) = value.get("message") else {
 			continue;
 		};
-		let Some(children) = message.get("children").and_then(Value::as_array) else {
+
+		if message.get("level").and_then(Value::as_str) != Some("error") {
 			continue;
-		};
+		}
 
-		for child in children {
-			if child.get("level").and_then(Value::as_str) != Some("help") {
-				continue;
+		let Some(children) = message.get("children").and_then(Value::as_array) else { continue };
+		let mut candidates = BTreeSet::new();
+
+		for help in children.iter().filter(|help| help["level"] == "help") {
+			let Some(spans) = help["spans"].as_array() else { continue };
+
+			// A multipart suggestion must not be reduced to its import component.
+			if let Some(parts) = spans
+				.iter()
+				.filter(|span| span["suggested_replacement"].is_string())
+				.map(import_insertion)
+				.collect::<Option<Vec<_>>>()
+			{
+				candidates.extend(parts);
 			}
+		}
 
-			let Some(spans) = child.get("spans").and_then(Value::as_array) else {
-				continue;
-			};
-			let Some(best) = select_best_import_from_help_spans(spans) else {
-				continue;
-			};
-
-			suggestions.entry(best.0).or_default().push(best.1);
+		if candidates.len() == 1
+			&& let Some((path, import)) = candidates.pop_first()
+		{
+			suggestions.entry(path).or_default().push(import);
 		}
 	}
 
 	suggestions
 }
 
-fn extract_use_statements_from_replacement(replacement: &str) -> Vec<String> {
-	let mut out = replacement
-		.lines()
-		.map(str::trim)
-		.filter(|line| line.starts_with("use ") && line.ends_with(';'))
-		.filter(|line| !line.contains('*'))
-		.map(ToOwned::to_owned)
-		.collect::<Vec<_>>();
+fn import_insertion(span: &Value) -> Option<(PathBuf, ImportSuggestion)> {
+	let start = span["byte_start"].as_u64()?;
 
-	out.sort();
-	out.dedup();
-
-	out
-}
-
-fn select_best_import_from_help_spans(spans: &[Value]) -> Option<(PathBuf, ImportSuggestion)> {
-	let mut candidates = Vec::new();
-
-	for span in spans {
-		let Some(replacement) = span.get("suggested_replacement").and_then(Value::as_str) else {
-			continue;
-		};
-		let Some(file_name) = span.get("file_name").and_then(Value::as_str) else {
-			continue;
-		};
-		let Some(line) = span.get("line_start").and_then(Value::as_u64).map(|value| value as usize)
-		else {
-			continue;
-		};
-		let imports = extract_use_statements_from_replacement(replacement);
-
-		if imports.is_empty() {
-			continue;
-		}
-
-		candidates.push((
-			shared::normalize_path(Path::new(file_name)),
-			ImportSuggestion { line, imports: imports.clone() },
-			import_candidate_rank(&imports[0]),
-		));
+	if span["byte_end"].as_u64()? != start {
+		return None;
 	}
 
-	candidates
-		.into_iter()
-		.min_by(|left, right| left.2.cmp(&right.2))
-		.map(|(path, suggestion, _)| (path, suggestion))
-}
+	let replacement = span["suggested_replacement"].as_str()?;
+	let valid = !replacement.trim().is_empty()
+		&& replacement.lines().map(str::trim).filter(|line| !line.is_empty()).all(|line| {
+			line.strip_prefix("use ")
+				.and_then(|path| path.strip_suffix(';'))
+				.is_some_and(|path| !path.contains(['*', ';']))
+		});
 
-fn import_candidate_rank(import_stmt: &str) -> (usize, usize, usize) {
-	let path = import_stmt.trim_start_matches("use ").trim_end_matches(';').trim();
-	let root = path.split("::").next().unwrap_or_default();
-	let root_penalty = match root {
-		"crate" | "self" | "super" => 2,
-		"std" | "core" | "alloc" => 0,
-		_ => 1,
-	};
-	let segments = path.split("::").count();
+	if !valid {
+		return None;
+	}
 
-	(root_penalty, segments, path.len())
+	let file = Path::new(span["file_name"].as_str()?);
+	let offset = usize::try_from(start).ok()?;
+
+	Some((
+		shared::normalize_path(file),
+		ImportSuggestion { offset, insertion: replacement.to_owned() },
+	))
 }
 
 fn apply_missing_import_suggestions(
@@ -314,35 +289,22 @@ fn apply_missing_import_suggestions(
 	};
 	let mut ordered = suggestions.to_vec();
 
-	ordered.sort_by_key(|suggestion| Reverse(suggestion.line));
+	ordered.sort_unstable();
+	ordered.dedup();
 
-	for suggestion in ordered {
-		if ctx.as_ref().is_some_and(|ctx| ctx.ignores.blocks_import_suggestion(suggestion.line)) {
+	for suggestion in ordered.into_iter().rev() {
+		let Some(tail) = text.get(suggestion.offset..) else { continue };
+
+		if tail.starts_with(&suggestion.insertion)
+			|| ctx.as_ref().is_some_and(|ctx| {
+				let line = shared::line_from_offset(&ctx.line_starts, suggestion.offset);
+
+				ctx.ignores.blocks_import_suggestion(line)
+			}) {
 			continue;
 		}
 
-		let line_start = line_start_offset(&text, suggestion.line).unwrap_or(0);
-		let indent = indentation_of_line_at(&text, line_start);
-		let mut block = String::new();
-		let mut inserted_any = false;
-
-		for import in suggestion.imports {
-			if has_use_near_line(&text, suggestion.line, &import) {
-				continue;
-			}
-
-			block.push_str(&indent);
-			block.push_str(&import);
-			block.push('\n');
-
-			inserted_any = true;
-		}
-
-		if !inserted_any {
-			continue;
-		}
-
-		text.insert_str(line_start, &block);
+		text.insert_str(suggestion.offset, &suggestion.insertion);
 
 		applied += 1;
 	}
@@ -354,54 +316,6 @@ fn apply_missing_import_suggestions(
 	transaction.write(path, &original, &text)?;
 
 	Ok(applied)
-}
-
-fn line_start_offset(text: &str, line: usize) -> Option<usize> {
-	if line <= 1 {
-		return Some(0);
-	}
-
-	let mut current_line = 1_usize;
-	let mut offset = 0_usize;
-
-	for segment in text.split_inclusive('\n') {
-		current_line += 1;
-		offset += segment.len();
-
-		if current_line == line {
-			return Some(offset);
-		}
-	}
-
-	None
-}
-
-fn indentation_of_line_at(text: &str, line_start: usize) -> String {
-	text.get(line_start..)
-		.and_then(|tail| tail.lines().next())
-		.unwrap_or_default()
-		.chars()
-		.take_while(|ch| ch.is_whitespace())
-		.collect()
-}
-
-fn has_use_near_line(text: &str, line: usize, import: &str) -> bool {
-	let target = import.trim();
-	let start = line.saturating_sub(3);
-	let end = line + 3;
-
-	for (idx, candidate) in text.lines().enumerate() {
-		let line_no = idx + 1;
-
-		if line_no < start || line_no > end {
-			continue;
-		}
-		if candidate.trim() == target {
-			return true;
-		}
-	}
-
-	false
 }
 
 fn collect_compiler_error_files_from_output(output: &str) -> BTreeSet<PathBuf> {
@@ -459,7 +373,7 @@ mod tests {
 
 	#[test]
 	fn extracts_use_suggestions_from_rustc_help_replacement() {
-		let output = r#"{"reason":"compiler-message","message":{"children":[{"level":"help","spans":[{"file_name":"a.rs","line_start":1,"suggested_replacement":"use std::collections::HashMap;\n\n"}]}]}}"#;
+		let output = r#"{"reason":"compiler-message","message":{"level":"error","children":[{"level":"help","spans":[{"file_name":"a.rs","line_start":1,"byte_start":0,"byte_end":0,"suggested_replacement":"use std::collections::HashMap;\n\n"}]}]}}"#;
 		let suggestions = semantic::collect_missing_import_suggestions(output);
 		let imports = suggestions
 			.get(&shared::normalize_path(Path::new("a.rs")))
@@ -468,8 +382,37 @@ mod tests {
 		assert!(
 			imports
 				.iter()
-				.flat_map(|suggestion| suggestion.imports.iter())
-				.any(|import| import == "use std::collections::HashMap;")
+				.any(|suggestion| suggestion.insertion.trim() == "use std::collections::HashMap;")
+		);
+	}
+
+	#[test]
+	fn import_recovery_rejects_alternatives_and_partial_replacements() {
+		let span = |text: &str, end: usize| serde_json::json!({"file_name":"a.rs","line_start":1,"byte_start":0,"byte_end":end,"suggested_replacement":text});
+		let first = span("use crate::first::Entry;\n", 0);
+		let second = span("use crate::second::Entry;\n", 0);
+		let help = |spans| serde_json::json!({"level":"help", "spans":spans});
+		let output = |children| {
+			serde_json::json!({"reason":"compiler-message","message":{"level":"error","children":children}}).to_string()
+		};
+
+		for children in [
+			vec![help(vec![first.clone(), second.clone()])],
+			vec![help(vec![first.clone()]), help(vec![second])],
+			vec![help(vec![first.clone(), span("changed()", 3)])],
+			vec![help(vec![span("use crate::first::Entry;\nchanged()", 0)])],
+			vec![help(vec![span("use crate::first::Entry;", 4)])],
+		] {
+			assert!(semantic::collect_missing_import_suggestions(&output(children)).is_empty());
+		}
+
+		assert_eq!(
+			semantic::collect_missing_import_suggestions(&output(vec![help(vec![
+				first.clone(),
+				first
+			])]))
+			.len(),
+			1
 		);
 	}
 
@@ -488,13 +431,13 @@ mod tests {
 		let now = SystemTime::now().duration_since(UNIX_EPOCH).expect("Read timestamp.").as_nanos();
 		let path =
 			env::temp_dir().join(format!("vstyle-semantic-imports-{}-{now}.rs", process::id()));
-		let content = "fn run() {\n\tlet _ = HashMap::<u8, u8>::new();\n}\n";
+		let content = "mod child { fn run() { let _ = HashMap::<u8, u8>::new(); } }\n";
 
 		fs::write(&path, content).expect("Write fixture.");
 
 		let suggestions = vec![ImportSuggestion {
-			line: 1,
-			imports: vec!["use std::collections::HashMap;".to_owned()],
+			offset: "mod child { ".len(),
+			insertion: "use std::collections::HashMap;\n".to_owned(),
 		}];
 		let mut transaction = crate::style::transaction::EditTransaction::default();
 		let applied =
@@ -503,7 +446,7 @@ mod tests {
 		let rewritten = fs::read_to_string(&path).expect("Read rewritten file.");
 
 		assert_eq!(applied, 1);
-		assert!(rewritten.contains("use std::collections::HashMap;"));
+		assert!(rewritten.starts_with("mod child { use std::collections::HashMap;\nfn run()"));
 
 		let second =
 			semantic::apply_missing_import_suggestions(&path, &suggestions, &mut transaction)
