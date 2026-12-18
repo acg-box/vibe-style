@@ -1,18 +1,18 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:e5d50b7c79c2aaf81b272ba50d68ed964066ff2c05a788e104687173d526f94c",
+  "pageVersion": "sha256:9cbfbde475d370fba8334386ba6294dfb80799a1ea30cb6dca94e32e9df73984",
   "claims": [
     {
       "id": "claim_b56cfd18d8874057ba733ec355371538",
-      "statement": "The broad check task composes formatting, strict Clippy, current-source style checks, and nextest; the language workflow runs the corresponding repository commands.",
+      "statement": "The local check runs lint, fmt and test. The lint task applies Clippy and strict vstyle fixes. The test task runs locked nextest for all targets and features.",
       "evidence": [
         {
-          "resource": "repo://.github/workflows/language.yml",
-          "version": "repo-file-v1:sha256:e956a2c3e8bc10aca1a2b5ddde755f0b7253374dfdaed78e0b4bf1b200bc280c"
+          "resource": "repo://Makefile.toml#L26-L69",
+          "version": "repo-lines-v1:sha256:626c92a523e30741b7ec5e92b5883b3e8d04e5321fcc4705edf9951ba2424e5f:eyJzZWxlY3RlZExpbmVDb3VudCI6NDQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImZmOWEwOWYwZjExNTJmOGI1MmM2N2VkZjdlOGE4ZmNkYjcwODk3MGZlYWQxYmFlMWMyYTViYWQ4MmZkYWQ1NzgiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImRkZWJlYWEzMzhmNDE5ZjllYWFmNmIyYTcwOTIzMGZhYmE1NGQxMWYxODk1ODVlNDU2Mzc0ZTM3Y2VhMzhmMTkiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImU0NDBhZTZjMjU5ODYyOTRhYjJhNjVlMzZmNmU2YWU2ZWQ3ZjllY2VlZTNiODZmMWE2MjZkNTIzZjYxNDE3OWIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjdmNzU4YWM5YmZkMzZkOWUwNmQ3MThmMDJhMmQyMzZlYWFlNjljODNiOTk1YzVmMjFlNTFjMDg4NDYyNDZhYWYifQ"
         },
         {
-          "resource": "repo://Makefile.toml",
-          "version": "repo-file-v1:sha256:b934fb4ca6830dd01f5bc0c18d2d728cfe87542d0f36b0d0e4c4daaea1749991"
+          "resource": "repo://Makefile.toml#L7-L22",
+          "version": "repo-lines-v1:sha256:9e8843b41f3bb4f5470e98f0c3dea711a284461de052128450cd270017e2ad81:eyJzZWxlY3RlZExpbmVDb3VudCI6MTYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImIwNzBkOTYzZmQyYmQyYzNmMzExYTU0YTZmMDVkZTFlYmVlNmQwNmYxY2Y2MTY2NzA4Mzc1YzRjZGI1NjdmZGEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijc4MDNiZDk3ZDEzYWQ4NTBiMjk3MzZmZjJiYWEwNzhmNWIyMmFhZWRjOTFjZjg5YTNmYTQ5MmUwMGY4NWJiNjYiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjdiZjJiOTZiZTM2YmFkYzNmMjBmNmYzODYyOTkxYTVmNjQ5MjFmYmI5MmI4MWQ0YTY2MTY1OWNiMjQ2ZmMxZGEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImU0NDBhZTZjMjU5ODYyOTRhYjJhNjVlMzZmNmU2YWU2ZWQ3ZjllY2VlZTNiODZmMWE2MjZkNTIzZjYxNDE3OWIifQ"
         }
       ]
     },
@@ -22,7 +22,7 @@
       "evidence": [
         {
           "resource": "repo://Makefile.toml",
-          "version": "repo-file-v1:sha256:b934fb4ca6830dd01f5bc0c18d2d728cfe87542d0f36b0d0e4c4daaea1749991"
+          "version": "repo-file-v1:sha256:f8f604e42ed8416b9d9fe3812b77cdd2336d035d384c74540218b85e0dfc019e"
         },
         {
           "resource": "repo://action.yml",
@@ -36,27 +36,29 @@
       "evidence": [
         {
           "resource": "repo://.github/workflows/release.yml",
-          "version": "repo-file-v1:sha256:a40727c09a4b6210dcf0654a359aa2d5b74cb83a8b7e7c1f87df1a469956b2d2"
+          "version": "repo-file-v1:sha256:9968d745e5a61441524ab3f6e578793330f37bcbb51b76dfded54c6197cba086"
         }
       ]
     },
     {
       "id": "claim_820008dc45764d9988f04a76df5fe13a",
-      "statement": "Both benchmark steps run in a single job with separate outcomes and artifact lanes, retain successful artifacts for 14 days, and share a final failure gate.",
+      "statement": "The release and semantic benchmark tasks invoke distinct scripts outside the local check task.",
       "evidence": [
         {
-          "resource": "repo://.github/workflows/benchmark.yml",
-          "version": "repo-file-v1:sha256:05757bdec4c8c50bf82ce76bf8564ef19df285e0b2050985f5f1acba96425558"
-        }
-      ]
-    },
-    {
-      "id": "claim_8b05c026d6ce4807b6000e38d98fb5de",
-      "statement": "The OpenWiki workflow updates generated documentation and opens an update PR with the imperative subject Update OpenWiki documentation and the XV author identity.",
-      "evidence": [
+          "resource": "repo://Makefile.toml#L7-L9",
+          "version": "repo-lines-v1:sha256:7bf70b1905557ce50e210288835a06da678f01a9e953f5e77dd47b25ace945c6:eyJzZWxlY3RlZExpbmVDb3VudCI6MywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiYjA3MGQ5NjNmZDJiZDJjM2YzMTFhNTRhNmYwNWRlMWViZWU2ZDA2ZjFjZjYxNjY3MDgzNzVjNGNkYjU2N2ZkYSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiYWQ3NWNmNzUwOTE1MGY2MTIxZmFiNWEyYmRmOWJjN2U3MTEyNTI2YWY0MDczYTBiY2U5MTQ3ZGM1ODU5ZDRhNyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiN2JmMmI5NmJlMzZiYWRjM2YyMGY2ZjM4NjI5OTFhNWY2NDkyMWZiYjkyYjgxZDRhNjYxNjU5Y2IyNDZmYzFkYSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYTM3OWU2ZTFkMTgwM2MyZDBkZTBmODkyN2I5YjExNzU5ZDlkYmIxNDhiNDAxZTM4ZGQ3ODUzYjg0OWJmNWYxZSJ9"
+        },
         {
-          "resource": "repo://.github/workflows/openwiki-update.yml#L33-L63",
-          "version": "repo-lines-v1:sha256:cf9d04678caf84babbebcad732e77ad56c97f133c3b0e400df1a83b08a7d4859:eyJzZWxlY3RlZExpbmVDb3VudCI6MzEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjcwZThmOWZhNDBlN2JkMDQ5OWQxYzBkODNmZDc1OGFhODViMzA4NDJkYmQ2MWYwZWE2YjdhZTEwZWZlYzc2ZDAiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY0Nzc5NmQzMTczMmZiY2U4OTk4YTJmN2U3YjFiYjk3NTVjMjNlNTg1MDMyMGI5MDkzN2Q4MmMzZmQwZTYyYTAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjZkYWUwODNlMWUwMDE4YmUwOTI5NDcwOGEyNmIwYTljNDViMjViY2QyNDRmZDY4ZTI3MWVjZWJkYjdmNTU2ZDIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+          "resource": "repo://Makefile.toml#L73-L79",
+          "version": "repo-lines-v1:sha256:0679ae168ddab90ab57a2f4c1e01ac5b2e47707a77f74f6eb7e5a701398ef215:eyJzZWxlY3RlZExpbmVDb3VudCI6NywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMTcxM2ZjNDg2NmQ4NDE3ZjQ4MjdkNWE2ODc2NWM1YzUyMWZjNzBiNzM5MmY3Mjg0OWEwNTQyOTgzMmIyZTNlYiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiY2FhNjgxNGVkYzNiMDYzMDI3M2Q4ZjczMzNlZGZmN2FlMzIyOWNlYWQ2M2VmM2FjNGI2OGU0MzUyZjljZDg1NiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiN2Y3NThhYzliZmQzNmQ5ZTA2ZDcxOGYwMmEyZDIzNmVhYWU2OWM4M2I5OTVjNWYyMWU1MWMwODg0NjI0NmFhZiIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNzI3NjdiOTNiMDUxZWRhZTg4NjcxMmVkOTE2YjY5NDNkZWE0MGI2YTQzNGIxNTE3Mzk1OGYxZTc2OWY5MTRmMyJ9"
+        },
+        {
+          "resource": "repo://scripts/bench-release-vstyle.sh#L1-L11",
+          "version": "repo-lines-v1:sha256:08b54e59f9273526105bffbdab1069dbdd4d7b9f65b852e382c1c419a2b775de:eyJzZWxlY3RlZExpbmVDb3VudCI6MTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjFkOTVmYzA0YTgwYzk1MmY0OWNlNDE4ODYyN2M1M2IwZmJlOGM0NDA0MWI5NTJkNTkyYWNkMWRlOTk4NjE0NjYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImI3ZTE3ZTU4YWNmNDI4NGRkMjkwMjlhY2Y4YzQ4NDQ5MzMyOWUzNWU5YjBkOWQxYWM3ZGE5MDI3MGQ3MTE2NzciLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjM3ZTg2MDUyMmE4ZjI0YjU0ZDFiYTQ3ZGZkYWY0ZDhlN2MzMjZkM2Y2MTRjMjM5OTE4OGE3Y2YwN2U0ZGRmNjcifQ"
+        },
+        {
+          "resource": "repo://scripts/bench-semantic-vstyle.sh#L1-L11",
+          "version": "repo-lines-v1:sha256:0ae34f9d19f6dce7eddc79be731c464bc2e24ba65aecb1dfd115c4ec5645009e:eyJzZWxlY3RlZExpbmVDb3VudCI6MTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjFkOTVmYzA0YTgwYzk1MmY0OWNlNDE4ODYyN2M1M2IwZmJlOGM0NDA0MWI5NTJkNTkyYWNkMWRlOTk4NjE0NjYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImNjOTZmOTkwYTI5ZjQwY2VjNjc4ZDUxZWI4YjI5ZjlmMDhkMTNhODI2ODJhYTQzYTRkYTFhOWY1ZDEzMTNkOTAiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijc4NzZkMDM4NmU2MTE0ZWIzMGFmMzIyMDVlYTIyYzRmNTE3OTgyMGQyZjgzZWU3YWY4OTM4MDJjYjM5OTdlODAifQ"
         }
       ]
     },
@@ -79,11 +81,11 @@
           "version": "repo-lines-v1:sha256:90b99bd48825a701ef85c4070f7abfa4cb6daa5ec615eee687cee894ddb518cc:eyJzZWxlY3RlZExpbmVDb3VudCI6MzgsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQyY2Q0ZGI0OGEzNTBlOGYwYjQ3OTQ0YzQ2ZTNmZmRiYmExMzJkMjI5MGE5MWQ3MDEyYjU2ZWI0NmM4YWI0ZjYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImZiYWZmOGVhMmNiNTMxMTQ4MzBlYzFmMDY5NWUzNmE3ZjA1ODI0OGQxNDc5ZDA1NWQ1NDU5ZTQyM2JjMjRmNjEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjQxYmM3Y2QxZTNhMjExY2ZkYWZlODVkMTkxZmE5OTVkMmQyNWFiOWY1N2YyZWRhMWVhYmI1NmZlMzM0NDdjZDMifQ"
         },
         {
-          "resource": "repo://src/style/tests/layout.rs#L1007-L1028",
+          "resource": "repo://src/style/tests/layout.rs#L1010-L1031",
           "version": "repo-lines-v1:sha256:273ceffbd9070f97055f9390422f585bc89d0c2e774f5d0a90b2972f4b14b2bc:eyJzZWxlY3RlZExpbmVDb3VudCI6MjIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQyY2Q0ZGI0OGEzNTBlOGYwYjQ3OTQ0YzQ2ZTNmZmRiYmExMzJkMjI5MGE5MWQ3MDEyYjU2ZWI0NmM4YWI0ZjYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjEwZDJkNjJhZTI2NGI4ODc0N2ZjM2JjZjEzNDYwZjM4ZmM2MzAzNzE2ZjMzYmMyZjUyMjdiM2JiODQzZjZmNjIiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
         },
         {
-          "resource": "repo://src/style/tests/layout.rs#L874-L889",
+          "resource": "repo://src/style/tests/layout.rs#L877-L892",
           "version": "repo-lines-v1:sha256:02315e6523a647407ef4259ef813f4502f9a673fdb8c9cabc3cbd2bed9f0c80c:eyJzZWxlY3RlZExpbmVDb3VudCI6MTYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImQyY2Q0ZGI0OGEzNTBlOGYwYjQ3OTQ0YzQ2ZTNmZmRiYmExMzJkMjI5MGE5MWQ3MDEyYjU2ZWI0NmM4YWI0ZjYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjUxMTgyMWQ5Njk0NWYxYmMyN2EzYzlmMDliYTA5MGUxZmIwMzU2ZDk2YzkxZmM5NWI2NTAwNTMwN2EwYzcyZTYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzMTE5NzllNmIwY2Q2YTA4ZjliYWMyMWQ5OTUyMjgzYTFjMTcxMWQzYTkxOTc3NjA0ZjU4YmUyYzg3MDJjZjcifQ"
         },
         {
@@ -94,7 +96,7 @@
     }
   ],
   "verification": {
-    "by": "openwiki/0.7.2",
-    "at": "2026-10-23T02:37:02.452Z"
+    "by": "openwiki/0.10.0",
+    "at": "2026-12-18T09:46:52.618Z"
   }
 }
