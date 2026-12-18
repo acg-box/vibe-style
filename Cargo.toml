@@ -25,9 +25,23 @@ path = "src/bin/cargo-vstyle.rs"
 [package.metadata.docs.rs]
 all-features = true
 
+[profile.release]
+lto = "thin"
+
 [profile.final-release]
 inherits = "release"
 lto      = true
+
+[lints.rust]
+missing_docs              = "warn"
+unused_crate_dependencies = "warn"
+
+[lints.clippy]
+all              = { level = "warn", priority = -1 }
+too_many_lines   = "warn"
+unwrap_used      = "warn"
+use_self         = "warn"
+wildcard_imports = "warn"
 
 [build-dependencies]
 # crates.io

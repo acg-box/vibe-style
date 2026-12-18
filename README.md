@@ -321,6 +321,9 @@ command. Update both the action ref and its `version` input when CI pins a relea
 
 ## Development
 
+Run `cargo make check-deps` to find unused Rust dependencies with `cargo-machete`
+and check the locked dependency graph with `cargo-deny`.
+
 `rust-toolchain.toml` selects stable Rust. Formatting uses nightly rustfmt.
 The local tasks require `cargo-make`, `taplo`, and `cargo-nextest`.
 Use the host-managed developer tools and the repository toolchain settings.
@@ -386,6 +389,8 @@ Use fresh local benchmark results for comparisons.
   command behavior and source transformations, with shared temporary-directory ownership.
 - The release workflow builds three platform archives, publishes the GitHub Release,
   checks the released action, and publishes the crate to crates.io.
+  Both tag pushes and manual recovery check the selected commit before publication.
+  Recovery uses the workflow revision's dependency policy for older tags that lack one.
 - Generated documentation starts at [OpenWiki quickstart](openwiki/quickstart.md).
   Documentation routing is described in [agent context](openwiki/agent-context.md).
 
