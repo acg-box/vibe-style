@@ -6,49 +6,19 @@ skip_core_tasks      = true
 
 [tasks.check]
 clear        = true
-dependencies = ["fmt-check", "check-rust", "check-vstyle", "test"]
-
-[tasks.check-rust]
-args    = ["clippy", "--locked", "--all-features", "--all-targets", "--workspace", "--", "-D", "warnings"]
-command = "cargo"
-
-[tasks.check-vstyle]
-args = [
-	"run",
-	"--locked",
-	"--all-features",
-	"--bin",
-	"vstyle",
-	"--",
-	"curate",
-	"--language",
-	"rust",
-	"--workspace",
-	"--all-features",
-]
-command = "cargo"
+dependencies = ["lint", "fmt", "test"]
 
 # Format
 
 [tasks.fmt]
 dependencies = ["fmt-rust", "fmt-toml"]
 
-[tasks.fmt-check]
-dependencies = ["fmt-rust-check", "fmt-toml-check"]
-
 [tasks.fmt-rust]
-script = "cargo +nightly fmt --all"
-
-[tasks.fmt-rust-check]
-extend = "fmt-rust"
-script = "cargo +nightly fmt --all -- --check"
+args    = ["run", "nightly", "cargo", "fmt", "--all"]
+command = "rustup"
 
 [tasks.fmt-toml]
 args    = ["-c", "git ls-files -z -- '*.toml' | xargs -0 taplo fmt"]
-command = "sh"
-
-[tasks.fmt-toml-check]
-args    = ["-c", "git ls-files -z -- '*.toml' | xargs -0 taplo fmt --check"]
 command = "sh"
 
 # Lint

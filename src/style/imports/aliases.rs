@@ -148,15 +148,7 @@ pub(super) fn check_named_aliases(
 			let mut candidates = collect_alias_reference_rewrites(ctx, alias, qualified_path);
 
 			if references::symbol_has_bare_identifier_pattern(ctx, alias) {
-				let module = qualified_path
-					.strip_prefix("crate::")
-					.map(|path| path.split("::").map(str::to_owned).collect::<Vec<_>>());
-
-				if module
-					.as_ref()
-					.and_then(|segments| scopes::resolve_crate_module_scope(ctx, segments))
-					.is_none()
-				{
+				if !is_crate_module(ctx, qualified_path) {
 					fixable = false;
 				} else {
 					// A module can only occur at the root of a path. A bare name in a value
@@ -239,6 +231,15 @@ pub(super) fn check_named_aliases(
 	edits.push(use_edit);
 
 	!referenced_aliases.is_empty() || rewritten_use_path != Some(path.to_owned())
+}
+
+fn is_crate_module(ctx: &FileContext, qualified_path: &str) -> bool {
+	let Some(path) = qualified_path.strip_prefix("crate::") else {
+		return false;
+	};
+	let segments = path.split("::").map(str::to_owned).collect::<Vec<_>>();
+
+	scopes::resolve_crate_module_scope(ctx, &segments).is_some()
 }
 
 fn import012_package_contexts(ctx: &FileContext) -> Vec<FileContext> {

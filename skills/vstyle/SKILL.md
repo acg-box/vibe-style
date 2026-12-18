@@ -6,9 +6,9 @@ description: Run vibe-style checks for Rust or Swift, apply requested fixes, and
 # Vstyle
 
 Use the repository's vstyle task when it matches the requested language, scope,
-and operation. Inspect its command before running it. In the vibe-style repository,
-`cargo make check-vstyle` checks Rust and `cargo make lint-vstyle` applies Rust
-fixes. Both build the checker from the checkout.
+and operation. Inspect its command before running it. In the vibe-style repository, `cargo make lint-vstyle`
+builds the local checker and applies Rust fixes. For a read-only review, run
+`cargo run --locked --all-features --bin vstyle -- curate --language rust --workspace --all-features`.
 
 ## Check style
 

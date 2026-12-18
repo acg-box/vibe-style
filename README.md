@@ -332,21 +332,17 @@ Use the host-managed developer tools and the repository toolchain settings.
 # Correct Rust and TOML formatting.
 cargo make fmt
 
-# Check formatting without changing files.
-cargo make fmt-check
-
 # Run formatting, Clippy, style checks, and tests.
 cargo make check
 
-# Run individual Rust checks or tests.
-cargo make check-rust
+# Run the Rust tests.
 cargo make test-rust
 
 # Apply Clippy and style fixes.
 cargo make lint
 ```
 
-Run `cargo make check-vstyle` to check the current source with a local build. The task runs:
+For a read-only review, run the local build directly.
 
 ```sh
 cargo run --locked --all-features --bin vstyle -- \
