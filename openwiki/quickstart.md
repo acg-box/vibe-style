@@ -4,8 +4,8 @@ title: vibe-style Wiki Quickstart
 description: Canonical map for the vibe-style Rust and Swift style checker, its rule contracts, fix engine, integrations, release workflows, and validation routes.
 tags: [vibe-style, navigation, rust, swift]
 verified:
-  - by: openwiki/0.7.2
-    at: 2026-10-23T01:52:10.637Z
+  - by: openwiki/0.10.0
+    at: 2026-12-18T09:46:52.618Z
 sources:
   - id: openwiki-source-651d1fb6c9e49916a916ab51
     resource: repo://Cargo.toml
@@ -17,6 +17,8 @@ sources:
     resource: repo://scripts/bench-semantic-vstyle.sh
   - id: openwiki-source-c38906bbfa9e9c69417b11b5
     resource: repo://src/cli.rs
+  - id: openwiki-source-41e559bbb87cd2adb8c59921
+    resource: repo://src/style.rs
   - id: openwiki-source-5a343b6d360ed17beec1a852
     resource: repo://src/style/engine.rs
   - id: openwiki-source-b7a6ae5f72d1d14fc3a92e74
@@ -25,22 +27,22 @@ sources:
     resource: repo://src/style/shared.rs
   - id: openwiki-source-60fd4a2aff5978a4368f5dd1
     resource: repo://src/style/workspace.rs
-generated: { by: "codex", at: "2026-10-23T01:52:10.637Z" }
+generated: { by: "codex", at: "2026-12-18T09:46:52.618Z" }
 ---
 
 # vibe-style Wiki Quickstart
 
-`vibe-style` is a Rust executable and Cargo subcommand that checks Rust and first-batch Swift source, reports stable rule IDs, and applies conservative deterministic Rust fixes. Source and tests remain authoritative; this wiki compresses the route from an engineering intent to owning symbols, focused tests, and validation.
+`vibe-style` provides a Rust executable and a Cargo subcommand. They check Rust and Swift source, report rule IDs, and apply supported fixes. Use this map to find the source and tests for each task.
 
 ## Map
 
 - [Architecture overview](architecture/overview.md) explains composition and end-to-end flow.
 - [CLI](architecture/cli.md) covers `vstyle`, `cargo-vstyle`, `curate`, `tune`, and `coverage`.
 - [Engine](architecture/engine.md) covers discovery, diagnostics, fix rounds, concurrency, and convergence.
-- [Rules](architecture/rules.md) is the rule-family and change-surface overview; the complete 42-ID classification is canonical in [style rule backends](specifications/style-rule-backends.md).
+- [Rules](architecture/rules.md) describes the rule families. See [style rule backends](specifications/style-rule-backends.md) for their contracts. Use `vstyle coverage` for the current list of IDs.
 - [Semantic validation](architecture/semantic-validation.md) covers real Cargo checks, bounded recovery, and rollback.
 - [Swift](architecture/swift.md) covers the source-text lane and applicability boundary.
-- [Automation and release](architecture/testing-and-automation.md) covers Make, CI, Action, release, and OpenWiki.
+- [Automation and release](architecture/testing-and-automation.md) covers local tasks, the GitHub Action and release builds.
 - [Backend specification](specifications/style-rule-backends.md), [derive interaction](specifications/style-import-derive-interactions.md), [Swift applicability](specifications/swift-style-rule-applicability.md), and [tune failure atomicity](specifications/tune-failure-atomicity.md) are normative.
 - [Benchmark runbook](runbooks/benchmark-tracking.md) routes performance evidence.
 - [Documentation map](reference/documentation-map.md) records the full former `docs/` migration and document contracts.
@@ -59,12 +61,12 @@ generated: { by: "codex", at: "2026-10-23T01:52:10.637Z" }
 | Change Swift support | [Swift](architecture/swift.md) and [Swift applicability](specifications/swift-style-rule-applicability.md) | `src/style/swift.rs` | `tests/swift_curate.rs` | `cargo test --test swift_curate` |
 | Change import or derive ordering | [Rules](architecture/rules.md) and [derive interaction](specifications/style-import-derive-interactions.md) | `src/style/imports.rs`, `src/style/imports/` | `src/style/tests/` import groups | `cargo test --all-targets` |
 | Change release or Action behavior | [Automation and release](architecture/testing-and-automation.md) | `action.yml`, `.github/workflows/release.yml` | workflow review | `cargo build --profile final-release --locked --bins` |
-| Choose benchmark evidence | [Benchmark runbook](runbooks/benchmark-tracking.md) | `scripts/bench-*.sh` | committed source snapshots and workflow artifacts | selected benchmark command |
-| Change documentation | [Agent context](agent-context.md) and [Documentation map](reference/documentation-map.md) | `/openwiki`, `.github/workflows/openwiki-update.yml` | link and coverage review | `openwiki code --update --print` |
+| Choose benchmark evidence | [Benchmark runbook](runbooks/benchmark-tracking.md) | `scripts/bench-*.sh` | committed source snapshots and local results | selected benchmark command |
+| Change documentation | [Agent context](agent-context.md) and [Documentation map](reference/documentation-map.md) | `/openwiki` | link and coverage review | `openwiki code --update --print` |
 
 ## Install and use
 
-Use the stable toolchain selected by `rust-toolchain.toml`. Build with `cargo build --profile final-release --locked --bins`; the binaries are `target/final-release/vstyle` and `target/final-release/cargo-vstyle`. The public commands are:
+Use the stable toolchain selected by `rust-toolchain.toml`. Build with `cargo build --profile final-release --locked --bins`. Find `vstyle` and `cargo-vstyle` in the `final-release` directory under the Cargo target directory.
 
 ```sh
 vstyle curate --language rust
@@ -72,10 +74,10 @@ vstyle tune --language rust --strict
 vstyle coverage
 ```
 
-`curate` exits `1` when violations exist. `tune` exits `0` with remaining violations unless `--strict` is supplied. `--language` is mandatory for `curate` and `tune`; selection supports `--workspace`, `-p/--package`, `--features`, `--all-features`, and `--no-default-features`.
+`curate` exits with status 1 if it finds violations. `tune` applies fixes. Add `--strict` to make remaining violations fail the command. Specify `--language` for both commands. Use `--workspace`, `-p/--package`, `--features`, `--all-features` and `--no-default-features` to select the scope.
 
-Use `cargo make check-vstyle` to check the current source and `cargo make check` for cross-cutting validation. The broad task includes format checks, strict Clippy, style checks, and nextest.
+Run `cargo make lint` to apply Clippy fixes and run strict `vstyle tune` from the current source. Run `cargo make fmt` to format Rust and TOML. Run `cargo make test` for nextest. `cargo make check` runs these tasks in that order and can change files. Review the diff before you commit. Run `cargo make check-deps` separately to inspect dependencies.
 
 ## Backlog
 
-The map covers current CLI, discovery, rule, fix, compiler-validation, and delivery owners. Historical benchmark artifacts are intentionally not retained in the wiki; use fresh runs or `Benchmarks` workflow artifacts.
+Run the [benchmark scripts](runbooks/benchmark-tracking.md) to collect fresh results. Keep the results with the change that they measure.
