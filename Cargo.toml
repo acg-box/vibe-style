@@ -45,7 +45,7 @@ wildcard_imports = "warn"
 
 [build-dependencies]
 # crates.io
-vergen-gitcl = { version = "~10.1", features = ["cargo", "vcs_info"] }
+vergen-gitcl = { version = "~10.2", features = ["cargo", "vcs_info"] }
 
 [dependencies]
 # crates.io
