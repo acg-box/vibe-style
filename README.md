@@ -4,15 +4,28 @@
 
 Check Rust and Swift source. Apply compiler-validated Rust fixes and Swift numeric formatting.
 
-[![License](https://img.shields.io/badge/License-GPLv3%20only-blue.svg)](https://spdx.org/licenses/GPL-3.0-only.html)
+[![License](https://img.shields.io/badge/License-GPLv3%20or%20later-blue.svg)](LICENSE)
 [![Docs](https://img.shields.io/badge/docs-OpenWiki-blue)](openwiki/quickstart.md)
 [![Release](https://github.com/acg-box/vibe-style/actions/workflows/release.yml/badge.svg)](https://github.com/acg-box/vibe-style/actions/workflows/release.yml)
-[![GitHub tag (latest by date)](https://img.shields.io/github/v/tag/acg-box/vibe-style)](https://github.com/acg-box/vibe-style/tags)
-[![GitHub last commit](https://img.shields.io/github/last-commit/acg-box/vibe-style?color=red&style=plastic)](https://github.com/acg-box/vibe-style)
+
+[Quick start](#quick-start) · [Style Rules](#style-rules) · [Development](#development)
 
 </div>
 
-## Feature Highlights
+## Quick Start
+
+Install the published crate with stable Rust and list the checks in your version.
+
+```sh
+cargo install vibe-style --locked
+vstyle coverage
+```
+
+Run `vstyle curate --language rust --workspace` in a Rust workspace to see findings. See [installation](#installation) for prebuilt binaries and the Codex skill.
+
+## Style Rules
+
+<a id="feature-highlights"></a>
 
 ### Rust and Swift Style Checks
 
@@ -118,7 +131,9 @@ Swift rules use the Swift syntax tree. The checks include expressions inside str
 
 </details>
 
-## Status
+<a id="status"></a>
+
+### What the checkers cover
 
 The Rust checker supports syntax analysis, semantic validation, and automatic fixes.
 Swift `tune` groups decimal digits in numeric tokens. The other Swift rules report findings for review.
@@ -136,18 +151,7 @@ paths. Ambiguous bindings and public aliases in library modules need manual chan
 Cargo validation checks the selected build configuration. Use runtime tests and
 additional feature configurations for behavior that depends on them.
 
-## Workspace Posture
-
-- The root `Cargo.toml` owns the `vibe-style` package, dependencies, and release profiles.
-- `src/lib.rs` and `src/cli.rs` share command handling between the two executable entry points.
-- `src/style.rs` and `src/style/` own rule checks, file selection, fixes, and semantic validation.
-- `tests/` owns integration tests and regression fixtures.
-- `scripts/` owns the release and semantic benchmark harnesses.
-- `action.yml` owns the composite GitHub Action.
-- `Makefile.toml` defines local checks. `.github/workflows/release.yml` defines release jobs.
-- `openwiki/` contains generated documentation. Use source code and tests to verify behavior.
-
-## Usage
+<a id="usage"></a>
 
 ### Installation
 
@@ -390,6 +394,27 @@ Use fresh local benchmark results for comparisons.
 - Generated documentation starts at [OpenWiki quickstart](openwiki/quickstart.md).
   Documentation routing is described in [agent context](openwiki/agent-context.md).
 
+<a id="workspace-posture"></a>
+
+### Project Layout
+
+- The root `Cargo.toml` owns the `vibe-style` package, dependencies, and release profiles.
+- `src/lib.rs` and `src/cli.rs` share command handling between the two executable entry points.
+- `src/style.rs` and `src/style/` own rule checks, file selection, fixes, and semantic validation.
+- `tests/` owns integration tests and regression fixtures.
+- `scripts/` owns the release and semantic benchmark harnesses.
+- `action.yml` owns the composite GitHub Action.
+- `Makefile.toml` defines local checks. `.github/workflows/release.yml` defines release jobs.
+- `openwiki/` contains generated documentation. Use source code and tests to verify behavior.
+
+<a id="appreciation"></a>
+<a id="additional-acknowledgements"></a>
+
+## Acknowledgements
+
+The Rust checker uses [rust-analyzer syntax](https://crates.io/crates/ra_ap_syntax).
+The Swift checker uses [tree-sitter-swift](https://crates.io/crates/tree-sitter-swift).
+
 ## Support Me
 
 If you find this project helpful and would like to support its development, you can buy me a coffee!
@@ -409,22 +434,12 @@ Your support is greatly appreciated and motivates me to keep improving this proj
 
 Thank you for your support!
 
-## Appreciation
-
-We would like to extend our heartfelt gratitude to the following projects and contributors:
-
-- The Rust community for their continuous support and development of the Rust ecosystem.
-
-## Additional Acknowledgements
-
-- TODO
-
 ---
 
 <div align="right">
 
 ### License
 
-<sup>Licensed under [GPL-3.0-only](LICENSE).</sup>
+<sup>Licensed under [GPL-3.0-or-later](LICENSE).</sup>
 
 </div>
