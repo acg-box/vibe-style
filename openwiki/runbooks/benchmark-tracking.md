@@ -6,36 +6,34 @@ tags: [runbook, benchmarks, performance]
 openwiki:
   roles: [operations, testing]
   change_kinds: [benchmark, performance]
-  source_paths: [scripts/benchmark-common.bash, scripts/bench-release-vstyle.sh, scripts/bench-semantic-vstyle.sh, Makefile.toml, .github/workflows/benchmark.yml]
+  source_paths: [scripts/benchmark-common.bash, scripts/bench-release-vstyle.sh, scripts/bench-semantic-vstyle.sh, Makefile.toml]
   symbols: [bench-release-vstyle, bench-semantic-vstyle]
   validation_commands: [cargo make bench-release-vstyle]
 verified:
-  - by: openwiki/0.7.2
-    at: 2026-10-23T01:52:10.637Z
+  - by: openwiki/0.11.0
+    at: 2026-12-31T19:12:10.510Z
 sources:
-  - id: openwiki-source-61a12770dd6258a4227672cd
-    resource: repo://.github/workflows/benchmark.yml
   - id: openwiki-source-111747efc627ea82ca555afb
     resource: repo://scripts/bench-release-vstyle.sh
   - id: openwiki-source-59a609e749db71d05073a492
     resource: repo://scripts/bench-semantic-vstyle.sh
   - id: openwiki-source-198fe29b6b95e264cfe6cc70
     resource: repo://scripts/benchmark-common.bash
-generated: { by: "codex", at: "2026-10-23T01:52:10.637Z" }
+generated: { by: "codex", at: "2026-12-31T19:12:10.510Z" }
 ---
 
 # Benchmark Tracking
 
 **Goal:** Choose reproducible performance evidence for a `vstyle` change.
 
-**Read this when:** changing `src/style/*` (including the edit application in `src/style/fixes.rs`), benchmark scripts, or benchmark workflow policy.
+**Read this when:** changing `apps/vibe-style/src/style/*` (including the edit application in `apps/vibe-style/src/style/fixes.rs`), benchmark scripts, or benchmark workflow policy.
 
-**Inputs:** changed paths and whether the worktree contains uncommitted self-host edits. **Depends on:** `Makefile.toml`, benchmark scripts, and `.github/workflows/benchmark.yml`. **Verification:** selected lane matches the touched behavior and results are kept outside the generated OpenWiki tree.
+**Inputs:** changed paths and whether the worktree contains uncommitted self-host edits. **Depends on:** `Makefile.toml` and the benchmark scripts. **Verification:** selected lane matches the touched behavior and results are kept outside the generated OpenWiki tree.
 
 ## Select a lane
 
 - Use `cargo make bench-release-vstyle` for workspace scan, imports, modules, spacing, quality, and fix-engine changes.
-- Use `cargo make bench-semantic-vstyle` for `src/style/semantic.rs`, compiler-validation invalidation, or recovery changes.
+- Use `cargo make bench-semantic-vstyle` for `apps/vibe-style/src/style/semantic.rs`, compiler-validation invalidation, or recovery changes.
 - Run both when ordinary scanning and semantic-positive workloads can change.
 
 ## Local versus commit-anchored evidence
@@ -48,4 +46,4 @@ The semantic harness builds a temporary Cargo fixture with safe and unsafe `let 
 
 ## Project tracking
 
-The scheduled/push/manual `Benchmarks` workflow runs release and semantic steps in one job, publishes separate summaries, and uploads successful artifacts with 14-day retention. A final gate requires both outcomes to succeed. Use those artifacts for cross-run comparison; do not make the workflow a PR gate without an understood noise and alert policy.
+Run the two benchmark tasks locally. Save the command, tested revision and timings for comparison.

@@ -185,13 +185,14 @@ mod tests {
 	#[test]
 	fn catalog_and_scoped_selectors_match_active_rules() {
 		let active: BTreeSet<_> = STYLE_RULE_IDS.iter().copied().collect();
-		let catalog = include_str!("../../README.md")
-			.split("<summary>Rule catalog</summary>")
-			.nth(1)
-			.expect("Find rule catalog.")
-			.split("</details>")
-			.next()
-			.expect("Read catalog.");
+		let catalog =
+			include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/", env!("CARGO_PKG_README")))
+				.split("<summary>Rule catalog</summary>")
+				.nth(1)
+				.expect("Find rule catalog.")
+				.split("</details>")
+				.next()
+				.expect("Read catalog.");
 		let documented: Vec<_> = catalog
 			.lines()
 			.filter_map(|line| line.strip_prefix("- `")?.split_once('`').map(|(id, _)| id))

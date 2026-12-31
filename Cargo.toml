@@ -1,29 +1,15 @@
-[package]
+[workspace]
+members  = ["apps/*"]
+resolver = "3"
+
+[workspace.package]
 authors     = ["Xavier Lau <x@acg.box>"]
-autobins    = false
-build       = "build.rs"
-categories  = []
 description = "Style checker for Rust and SwiftPM projects with compiler-validated Rust fixes."
 edition     = "2024"
 homepage    = "https://hack.ink/vibe-style"
-keywords    = []
 license     = "GPL-3.0-or-later"
-name        = "vibe-style"
-readme      = "README.md"
 repository  = "https://github.com/acg-box/vibe-style"
-resolver    = "3"
 version     = "0.3.1"
-
-[[bin]]
-name = "vstyle"
-path = "src/main.rs"
-
-[[bin]]
-name = "cargo-vstyle"
-path = "src/bin/cargo-vstyle.rs"
-
-[package.metadata.docs.rs]
-all-features = true
 
 [profile.release]
 lto = "thin"
@@ -32,23 +18,18 @@ lto = "thin"
 inherits = "release"
 lto      = true
 
-[lints.rust]
+[workspace.lints.rust]
 missing_docs              = "warn"
 unused_crate_dependencies = "warn"
 
-[lints.clippy]
+[workspace.lints.clippy]
 all              = { level = "warn", priority = -1 }
 too_many_lines   = "warn"
 unwrap_used      = "warn"
 use_self         = "warn"
 wildcard_imports = "warn"
 
-[build-dependencies]
-# crates.io
-vergen-gitcl = { version = "~10.1", features = ["cargo", "vcs_info"] }
-
-[dependencies]
-# crates.io
+[workspace.dependencies]
 cargo_metadata = { version = "~0.23" }
 clap           = { version = "~4.6", features = ["derive"] }
 color-eyre     = { version = "~0.6", default-features = false, features = ["track-caller"] }
@@ -60,3 +41,4 @@ regex             = { version = "~1.13", default-features = false, features = ["
 serde_json        = { version = "~1.0" }
 tree-sitter       = { version = "~0.27" }
 tree-sitter-swift = { version = "~0.7" }
+vergen-gitcl      = { version = "~10.1", features = ["cargo", "vcs_info"] }

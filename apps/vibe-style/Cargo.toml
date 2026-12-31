@@ -1,0 +1,45 @@
+[package]
+authors.workspace     = true
+autobins              = false
+build                 = "build.rs"
+categories            = []
+description.workspace = true
+edition.workspace     = true
+homepage.workspace    = true
+keywords              = []
+license.workspace     = true
+name                  = "vibe-style"
+readme                = "../../README.md"
+repository.workspace  = true
+version.workspace     = true
+
+[[bin]]
+name = "vstyle"
+path = "src/main.rs"
+
+[[bin]]
+name = "cargo-vstyle"
+path = "src/bin/cargo-vstyle.rs"
+
+[package.metadata.docs.rs]
+all-features = true
+
+[build-dependencies]
+# crates.io
+vergen-gitcl = { workspace = true }
+
+[dependencies]
+# crates.io
+cargo_metadata    = { workspace = true }
+clap              = { workspace = true }
+color-eyre        = { workspace = true }
+ignore            = { workspace = true }
+ra_ap_syntax      = { workspace = true }
+rayon             = { workspace = true }
+regex             = { workspace = true }
+serde_json        = { workspace = true }
+tree-sitter       = { workspace = true }
+tree-sitter-swift = { workspace = true }
+
+[lints]
+workspace = true

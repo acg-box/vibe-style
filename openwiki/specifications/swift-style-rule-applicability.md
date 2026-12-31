@@ -6,20 +6,20 @@ tags: [specification, swift, applicability]
 openwiki:
   roles: [domain, architecture]
   change_kinds: [language-support, rules]
-  source_paths: [src/style/swift.rs, src/style/shared.rs]
+  source_paths: [apps/vibe-style/src/style/swift.rs, apps/vibe-style/src/style/shared.rs]
   symbols: [STYLE_RULE_IDS, collect_violations_from_text]
-  test_paths: [tests/swift_curate.rs]
+  test_paths: [apps/vibe-style/tests/swift_curate.rs]
   invariants: [The first Swift batch is read-only source-text checking; Swift compiler output is validation evidence rather than a stable primary backend.]
 verified:
-  - by: openwiki/0.7.2
-    at: 2026-10-23T01:52:10.637Z
+  - by: openwiki/0.11.0
+    at: 2026-12-31T19:12:10.510Z
 sources:
-  - id: openwiki-source-05232c26a674118ba025697f
-    resource: repo://src/style/shared.rs
-  - id: openwiki-source-c03e631bb26c1bde452d6532
-    resource: repo://src/style/swift.rs
-  - id: openwiki-source-dcd1f98e518cdb13545960cd
-    resource: repo://tests/swift_curate.rs
+  - id: openwiki-source-67f64a2d1c70d4d4958e19b6
+    resource: repo://apps/vibe-style/src/style/shared.rs
+  - id: openwiki-source-79aa67fef8cda1e0a7f01b73
+    resource: repo://apps/vibe-style/src/style/swift.rs
+  - id: openwiki-source-19f72c071f573bc027b898cf
+    resource: repo://apps/vibe-style/tests/swift_curate.rs
 generated: { by: "codex", at: "2026-10-23T01:52:10.637Z" }
 ---
 

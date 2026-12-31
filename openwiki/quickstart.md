@@ -4,9 +4,21 @@ title: vibe-style Wiki Quickstart
 description: Canonical map for the vibe-style Rust and Swift style checker, its rule contracts, fix engine, integrations, release workflows, and validation routes.
 tags: [vibe-style, navigation, rust, swift]
 verified:
-  - by: openwiki/0.10.0
-    at: 2026-12-18T09:46:52.618Z
+  - by: openwiki/0.11.0
+    at: 2026-12-31T19:12:10.510Z
 sources:
+  - id: openwiki-source-61d4a75ab48f2211d41b77f3
+    resource: repo://apps/vibe-style/src/cli.rs
+  - id: openwiki-source-25f1921e8ade549e1f7c4261
+    resource: repo://apps/vibe-style/src/style.rs
+  - id: openwiki-source-d715f79fd4740d037a7c536a
+    resource: repo://apps/vibe-style/src/style/engine.rs
+  - id: openwiki-source-4ca29120a417a44a82d96b8e
+    resource: repo://apps/vibe-style/src/style/rules.rs
+  - id: openwiki-source-67f64a2d1c70d4d4958e19b6
+    resource: repo://apps/vibe-style/src/style/shared.rs
+  - id: openwiki-source-d6d4f145b407d4fa9f2fb15f
+    resource: repo://apps/vibe-style/src/style/workspace.rs
   - id: openwiki-source-651d1fb6c9e49916a916ab51
     resource: repo://Cargo.toml
   - id: openwiki-source-c8b1a2a9f2113ec43d4066da
@@ -15,19 +27,7 @@ sources:
     resource: repo://scripts/bench-release-vstyle.sh
   - id: openwiki-source-59a609e749db71d05073a492
     resource: repo://scripts/bench-semantic-vstyle.sh
-  - id: openwiki-source-c38906bbfa9e9c69417b11b5
-    resource: repo://src/cli.rs
-  - id: openwiki-source-41e559bbb87cd2adb8c59921
-    resource: repo://src/style.rs
-  - id: openwiki-source-5a343b6d360ed17beec1a852
-    resource: repo://src/style/engine.rs
-  - id: openwiki-source-b7a6ae5f72d1d14fc3a92e74
-    resource: repo://src/style/rules.rs
-  - id: openwiki-source-05232c26a674118ba025697f
-    resource: repo://src/style/shared.rs
-  - id: openwiki-source-60fd4a2aff5978a4368f5dd1
-    resource: repo://src/style/workspace.rs
-generated: { by: "codex", at: "2026-12-18T09:46:52.618Z" }
+generated: { by: "codex", at: "2026-12-31T19:12:10.510Z" }
 ---
 
 # vibe-style Wiki Quickstart
@@ -53,13 +53,13 @@ generated: { by: "codex", at: "2026-12-18T09:46:52.618Z" }
 
 | Intent | Canonical page | Entrypoints and symbols | Focused evidence | Minimal validation |
 | --- | --- | --- | --- | --- |
-| Add or change a rule | [Rules](architecture/rules.md) | `src/style/shared.rs`, family checker, `STYLE_RULE_IDS` | matching integration test or family unit tests | `cargo test --all-targets --all-features` |
-| Change CLI behavior | [CLI](architecture/cli.md) | `src/cli.rs`, `src/main.rs` | CLI parser tests | `cargo test cli` |
-| Change file selection | [Engine](architecture/engine.md) | `workspace::resolve_files` in `src/style/workspace.rs` | Swift and workspace fixtures | `cargo test --test swift_curate` |
-| Change auto-fix convergence | [Engine](architecture/engine.md) | `src/style/engine.rs`, `run_fix`, `run_fix_round` | `tests/let_mut_reorder.rs`, `type_alias_rename.rs` | `cargo test --test let_mut_reorder --test type_alias_rename` |
-| Change compiler-backed behavior or tune rollback | [Semantic validation](architecture/semantic-validation.md) and [tune failure atomicity](specifications/tune-failure-atomicity.md) | `src/style/semantic.rs`, `src/style/engine.rs` | `tests/let_mut_reorder.rs`, snapshot tests | `cargo test --test let_mut_reorder` |
-| Change Swift support | [Swift](architecture/swift.md) and [Swift applicability](specifications/swift-style-rule-applicability.md) | `src/style/swift.rs` | `tests/swift_curate.rs` | `cargo test --test swift_curate` |
-| Change import or derive ordering | [Rules](architecture/rules.md) and [derive interaction](specifications/style-import-derive-interactions.md) | `src/style/imports.rs`, `src/style/imports/` | `src/style/tests/` import groups | `cargo test --all-targets` |
+| Add or change a rule | [Rules](architecture/rules.md) | `apps/vibe-style/src/style/shared.rs`, family checker, `STYLE_RULE_IDS` | matching integration test or family unit tests | `cargo test --all-targets --all-features` |
+| Change CLI behavior | [CLI](architecture/cli.md) | `apps/vibe-style/src/cli.rs`, `apps/vibe-style/src/main.rs` | CLI parser tests | `cargo test cli` |
+| Change file selection | [Engine](architecture/engine.md) | `workspace::resolve_files` in `apps/vibe-style/src/style/workspace.rs` | Swift and workspace fixtures | `cargo test --test swift_curate` |
+| Change auto-fix convergence | [Engine](architecture/engine.md) | `apps/vibe-style/src/style/engine.rs`, `run_fix`, `run_fix_round` | `apps/vibe-style/tests/let_mut_reorder.rs`, `type_alias_rename.rs` | `cargo test --test let_mut_reorder --test type_alias_rename` |
+| Change compiler-backed behavior or tune rollback | [Semantic validation](architecture/semantic-validation.md) and [tune failure atomicity](specifications/tune-failure-atomicity.md) | `apps/vibe-style/src/style/semantic.rs`, `apps/vibe-style/src/style/engine.rs` | `apps/vibe-style/tests/let_mut_reorder.rs`, snapshot tests | `cargo test --test let_mut_reorder` |
+| Change Swift support | [Swift](architecture/swift.md) and [Swift applicability](specifications/swift-style-rule-applicability.md) | `apps/vibe-style/src/style/swift.rs` | `apps/vibe-style/tests/swift_curate.rs` | `cargo test --test swift_curate` |
+| Change import or derive ordering | [Rules](architecture/rules.md) and [derive interaction](specifications/style-import-derive-interactions.md) | `apps/vibe-style/src/style/imports.rs`, `apps/vibe-style/src/style/imports/` | `apps/vibe-style/src/style/tests/` import groups | `cargo test --all-targets` |
 | Change release or Action behavior | [Automation and release](architecture/testing-and-automation.md) | `action.yml`, `.github/workflows/release.yml` | workflow review | `cargo build --profile final-release --locked --bins` |
 | Choose benchmark evidence | [Benchmark runbook](runbooks/benchmark-tracking.md) | `scripts/bench-*.sh` | committed source snapshots and local results | selected benchmark command |
 | Change documentation | [Agent context](agent-context.md) and [Documentation map](reference/documentation-map.md) | `/openwiki` | link and coverage review | `openwiki code --update --print` |

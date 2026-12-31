@@ -6,22 +6,24 @@ tags: [specification, tune, atomicity, rollback, semantic]
 openwiki:
   roles: [domain, architecture, testing]
   change_kinds: [lifecycle, semantic-validation, fixes]
-  source_paths: [src/style/engine.rs, src/style/semantic.rs]
+  source_paths: [apps/vibe-style/src/style/engine.rs, apps/vibe-style/src/style/semantic.rs]
   symbols: [run_fix, run_fix_inner, validate_pre_edit_semantic_baseline, apply_semantic_validation, collect_file_snapshots, restore_file_snapshots, semantic_check_succeeded]
-  test_paths: [tests/let_mut_reorder.rs, src/style/tests/workflow.rs]
+  test_paths: [apps/vibe-style/tests/let_mut_reorder.rs, apps/vibe-style/src/style/tests/workflow.rs]
   invariants: [A tune internal error after writes restores every selected source file to its start-of-command contents.]
   validation_commands: [cargo test --test let_mut_reorder tune_rolls_back_the_run_when_semantic_validation_fails]
 verified:
-  - by: openwiki/0.7.2
-    at: 2026-10-23T01:52:10.637Z
+  - by: openwiki/0.11.0
+    at: 2026-12-31T19:12:10.510Z
 sources:
-  - id: openwiki-source-c38906bbfa9e9c69417b11b5
-    resource: repo://src/cli.rs
-  - id: openwiki-source-5a343b6d360ed17beec1a852
-    resource: repo://src/style/engine.rs
-  - id: openwiki-source-51261a6dd57286265897d7e9
-    resource: repo://tests/let_mut_reorder.rs
-generated: { by: "codex", at: "2026-10-23T01:52:10.637Z" }
+  - id: openwiki-source-61d4a75ab48f2211d41b77f3
+    resource: repo://apps/vibe-style/src/cli.rs
+  - id: openwiki-source-d715f79fd4740d037a7c536a
+    resource: repo://apps/vibe-style/src/style/engine.rs
+  - id: openwiki-source-e9d140d8f9cba8697432fc9e
+    resource: repo://apps/vibe-style/src/style/transaction.rs
+  - id: openwiki-source-426438fe04afc1b71b449dd3
+    resource: repo://apps/vibe-style/tests/let_mut_reorder.rs
+generated: { by: "codex", at: "2026-12-31T19:12:10.510Z" }
 ---
 
 # Tune Failure Atomicity
@@ -49,22 +51,22 @@ Package-scoped rounds may use narrower fallback edits for import shortening, `RU
 ```mermaid
 sequenceDiagram
   participant Tune as run_fix
-  participant Snapshot as selected-file snapshots
+  participant Snapshot as edit transaction
   participant Round as run_fix_inner
   participant Cargo as semantic validation
-  Tune->>Snapshot: snapshot every selected source file
+  Tune->>Snapshot: record owned writes
   Tune->>Round: run initial scan and bounded fix rounds
   Round->>Cargo: validate baseline and edited files
   alt all internal steps succeed
     Round-->>Tune: summary; keep semantically validated edits
   else internal error after a write
-    Tune->>Snapshot: compare selected files
-    Tune->>Snapshot: restore changed files to command-start contents
+    Tune->>Snapshot: check the last owned contents
+    Tune->>Snapshot: restore owned changes and preserve conflicts
     Snapshot-->>Tune: original error, or original plus rollback error
   end
 ```
 
-`run_fix` snapshots all selected source files at command start. If `run_fix_inner` returns an internal error after any source write, it restores every selected file to its start-of-command contents, not merely the compiler diagnostic's primary file. This whole-command boundary is required because one edit can cause a compiler error in another file. A rollback failure is reported together with the original error.
+`run_fix` records writes in an edit transaction. If a run fails, rollback restores owned changes and preserves conflicting edits by other writers. The command reports rollback failures with the original error.
 
 If an error occurs before any selected file changed, the original error is returned without a restore attempt. The guarantee covers files selected for the command; it does not claim transactional recovery for external changes made concurrently.
 
@@ -74,4 +76,4 @@ A completed `vstyle tune --strict` may return a non-zero exit code when style vi
 
 ## Focused evidence
 
-`tests/let_mut_reorder.rs` covers compiler validation across repeated runs, changed companion sources, progress, and rollback after semantic validation failure. `src/style/tests/workflow.rs` unit tests cover snapshot delta detection and skipping semantic validation when a scope has no changes. Use `cargo test --test let_mut_reorder tune_rolls_back_the_run_when_semantic_validation_fails` for the narrow rollback check; use `cargo test --test let_mut_reorder` for the full semantic fixture lane.
+`apps/vibe-style/tests/let_mut_reorder.rs` covers compiler validation across repeated runs, changed companion sources, progress, and rollback after semantic validation failure. `apps/vibe-style/src/style/tests/workflow.rs` unit tests cover snapshot delta detection and skipping semantic validation when a scope has no changes. Use `cargo test --test let_mut_reorder tune_rolls_back_the_run_when_semantic_validation_fails` for the narrow rollback check; use `cargo test --test let_mut_reorder` for the full semantic fixture lane.
