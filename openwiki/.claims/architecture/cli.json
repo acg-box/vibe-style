@@ -1,28 +1,40 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:e1fbcfc678065b14a6fa5b899b3c293c2189a1bdd781ecf2dc801109ad293689",
+  "pageVersion": "sha256:744dfd624daa3b6b5ca60754d69f5a6b3c6eeedf30829a9d4e95976de48e04ed",
   "claims": [
     {
       "id": "claim_5062079decff4b1887d8c5b0c830644b",
       "statement": "Curate fails when violations exist; tune succeeds with remaining violations unless --strict is set, and progress is enabled for CLI tune runs independently of --verbose.",
       "evidence": [
         {
-          "resource": "repo://src/cli.rs#L34-L86",
+          "resource": "repo://apps/vibe-style/src/cli.rs#L34-L86",
           "version": "repo-lines-v1:sha256:815d89d1ae828fc96fb622c66e4eaa99e0154344e49513fea413dd5ca6925682:eyJzZWxlY3RlZExpbmVDb3VudCI6NTMsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQzOTc4ZWU2OGVkMTdjMmU4ZDE5MjY1NWJiYjJmN2ZkNDgwZmQ2NjdkZjRjY2Y0NjhhOWU2M2VlOTA1NjZiZjQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjZlY2FlN2RiOTJkZjRlOWQyOGUwOWI5MDFiN2I0MWQxMGFmMGFlNWY5NmRlMDExMWYxZjUxODI0NDUwNmU4M2YiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjVlNDE5OTZmOGRmZTgxNmU2YjEzMjRmYTE3MWM3OGYxMDkyY2RhYjJmMGY1Mzc2ZDIxMWM1NDUwNzUxMTM2NjYifQ"
         }
       ]
     },
     {
       "id": "claim_ffb24c6b85e742a1aefe8b4fe9185bd6",
-      "statement": "Both binaries use the same main entrypoint, which removes the extra vstyle argument used by Cargo subcommand invocation before parsing.",
+      "statement": "Both binary entry points call vibe_style::run, which normalizes the Cargo subcommand argument before parsing.",
       "evidence": [
         {
-          "resource": "repo://Cargo.toml#L17-L23",
-          "version": "repo-lines-v1:sha256:f162791d757131bf35ff72862cd8412aa85249473d03366bf01d6c56848b694c:eyJzZWxlY3RlZExpbmVDb3VudCI6NywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMzcyMTFiNzhlMWFkOWJlNzE0MzEyYmQ4OTJlMGJiOWNjYjJkMTI1MzE2NTgxMmZlOTZkMzMwZTk1YWI1MmJmMiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiYWRhYmIyYmE1ZTZmYjkxNDAwZDA1N2U5MzFjZTkxOTk4YjZmNzBmYzU4YjczMzA1MjEzMjZhNGVjNWU1YjZjNyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiNGRmOGZhM2RmZTliZjk1MmU3NzE1NjBhMDU2Yjc0ZDcxOWFlNzdiMjE0MzhlNDljMDdmMTVhMjVkZmY4ZWQyYyIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYzJkYjM0ODJhY2MzYmEzNTIzODUzODcyOGMwNGE1ODZiZGEzMzAwNzllYzFkOTBlZjRkMTA5YTFkNWZkZWQxNyJ9"
+          "resource": "repo://Cargo.toml#L1-L3",
+          "version": "repo-lines-v1:sha256:4fb3e0edab396cbedfc77ac965be2a6f958a9946492ede14f6f01022babdfae8:eyJzZWxlY3RlZExpbmVDb3VudCI6MywiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiNDM0ZTEwMmM4NjFmOTk0ZDJhYWNlOTExNGQzOTJkYmMxNjIxOTBlMDBiZThmZTM1N2Q0NzIxNTBjYTQzOTYxNCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiZGNiMTAzMjhkZDUyNTUzODJkNTAzYWNkZmJlNDFmYTFjMzVlODc1MWI5MGMwOTVjMmYwNGM4ZmQ3NzM5ZDc4YyIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjAsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZTNiMGM0NDI5OGZjMWMxNDlhZmJmNGM4OTk2ZmI5MjQyN2FlNDFlNDY0OWI5MzRjYTQ5NTk5MWI3ODUyYjg1NSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNDQwYmUzMDg1OTg2YWExNGRhMTZmYWVlNDFmMmU2Yzc0M2NmYjUzN2JkZjlhMTkwNzU1YjJlMjgzMmI0ZWViMSJ9"
         },
         {
-          "resource": "repo://src/main.rs#L12-L38",
-          "version": "repo-lines-v1:sha256:a9d0f7290365a7ce797fe046221116b371296551ba88e2e53b362e8a1bd72966:eyJzZWxlY3RlZExpbmVDb3VudCI6MjcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImE3OGM2NzRhYzVhY2ZkOGZiZjYzYTk3YWM4OTIwMTUwOTIyOTI5MGU4ZDA3ZTM0ZmU4NzBjMTFhZjU4NzhkMzIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY3Y2RhODJkYTYwNjIzOGUwNWU2MjM5OTU2OWM1ZWUwMzk5MzQxOTY0OGFlNWQ0M2EyYmY4Y2Q2MzQ3ZjgyNjMiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjNiZmNhZWFlMDlhY2Q2ZjNiY2QzODQ0ZjZjNDY2MmJhYmQ5OGFmMWIyODliM2E0MGY4ZTkzYWQ1ZDEwZDZiM2MiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImE1MjE2MDRiMzVmYzQwYWYwMGNiYTRlZWEyZmQ1ZTJjM2FmMTg2M2IzOTExODVkN2JmNGJiMDllNzJkMGM4YjMifQ"
+          "resource": "repo://apps/vibe-style/Cargo.toml#L11-L22",
+          "version": "repo-lines-v1:sha256:2fd223dce58ba44a027ddea09fea1caad08af449dcceada9e6573de48566b672:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjMxNzJkYWIzNDQ1ZTE2NTk1ZWI4ZTFmNTJmMWY5YjBjM2QyYjNkZjkwMDkyODVlM2NlMTFmODhjNjkzZDE2OWEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA4YzYxMTIyMTNhNmRjODBkZDlhYmMzMjRkMDVmZGZlMWViOGZhNjgyNzZkYTU4YzFlNGI1OTRkM2FmMjdkOTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjU0MjMwNTViYTA5NWQ2OTZmYzc2OTViODUzNTNmMjlkYjIyMTM2OWM5NWY0NDYwN2VlOWYwZTExYTgyNWZiMjEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImMyZGIzNDgyYWNjM2JhMzUyMzg1Mzg3MjhjMDRhNTg2YmRhMzMwMDc5ZWMxZDkwZWY0ZDEwOWExZDVmZGVkMTcifQ"
+        },
+        {
+          "resource": "repo://apps/vibe-style/src/bin/cargo-vstyle.rs#L4-L8",
+          "version": "repo-lines-v1:sha256:ad02d66fc7fcf2acee1c206de2a021f4e114ba29756b2fcb9543c7418e64dd54:eyJzZWxlY3RlZExpbmVDb3VudCI6NSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMmRlOTc3MmU2YjE1YmQ2ZDhjN2ZiZDk2YWQ0MmRmYWNiMWMyZTQ5ODIyMWQ2Y2M2ZDkxYTliYzkwOGJmYTE0YiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNDEyY2EzNDVjY2Y3NWJmOWMwODA2YmNlNjk1YmU4ZGU4MDhiNzk5ODQyNTFhN2E1NGQyMDJjZjYxMDFkZDQ1MSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiMzYzNDlhNTViMzQzMmM3YTJkYTBkNTlmMTFhNDM2MjBmMDI0OWM5NGE1OTNiMjMyMjJjNjQ2NjVmODJlMzU5NSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjAsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZTNiMGM0NDI5OGZjMWMxNDlhZmJmNGM4OTk2ZmI5MjQyN2FlNDFlNDY0OWI5MzRjYTQ5NTk5MWI3ODUyYjg1NSJ9"
+        },
+        {
+          "resource": "repo://apps/vibe-style/src/lib.rs#L1-L46",
+          "version": "repo-lines-v1:sha256:efda3e62ae810545cf73ef41ce09d3d22b32113eaf4b554c686b5a8acda4feb4:eyJzZWxlY3RlZExpbmVDb3VudCI6NDYsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZlZDI0MjMxNmE5NjM3MzE2NTJiMTgzZTc3YTQyM2FlMzA1YzY4ZmNmMmMyOWYyMmU4MTY0ZjYyYzQ5OWI3M2YiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImRiYjBiODI0Y2Q0Y2ZhZTFhMWY1YWJkODJhOGNmNjA3OTcwNWEyNTM3ODU5OWQ5ZmU2YWZkMWZhNTNiOTgxOTQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjowLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjUwNzYzNzYwY2JkYjNmNzhiNzAzMmZkNDhhMWM2Y2JjMThhYzQ3M2ZhNzBjMmM1MzhiZmI4ODdhNmMzYjJmMDYifQ"
+        },
+        {
+          "resource": "repo://apps/vibe-style/src/main.rs#L4-L8",
+          "version": "repo-lines-v1:sha256:ad02d66fc7fcf2acee1c206de2a021f4e114ba29756b2fcb9543c7418e64dd54:eyJzZWxlY3RlZExpbmVDb3VudCI6NSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMmRlOTc3MmU2YjE1YmQ2ZDhjN2ZiZDk2YWQ0MmRmYWNiMWMyZTQ5ODIyMWQ2Y2M2ZDkxYTliYzkwOGJmYTE0YiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNDEyY2EzNDVjY2Y3NWJmOWMwODA2YmNlNjk1YmU4ZGU4MDhiNzk5ODQyNTFhN2E1NGQyMDJjZjYxMDFkZDQ1MSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiY2RkMzU2NWIwNDc2NDNiNzNjYmJmODE1YTBhODgxYjdiYmVjMGE4ZTU0ZjM2OTZjM2ZlOTM5YmVkNjMyOWQzNSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjAsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiZTNiMGM0NDI5OGZjMWMxNDlhZmJmNGM4OTk2ZmI5MjQyN2FlNDFlNDY0OWI5MzRjYTQ5NTk5MWI3ODUyYjg1NSJ9"
         }
       ]
     },
@@ -31,14 +43,14 @@
       "statement": "The CLI requires an explicit language for curate and tune and maps workspace, package, and feature options to CargoOptions.",
       "evidence": [
         {
-          "resource": "repo://src/cli.rs#L101-L151",
+          "resource": "repo://apps/vibe-style/src/cli.rs#L101-L151",
           "version": "repo-lines-v1:sha256:7b84bb07aafc88f6d9ee95637d1d2dd272e72b25e0076884ad730d47c58c2d47:eyJzZWxlY3RlZExpbmVDb3VudCI6NTEsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImFlODRhODdmYjRlZDRmOGUyMThiYjJkMTdhYWI3N2M1M2JmYThlYmIxMmNhNWE4NDg0YTUwYTc1OWEyYWQ2YWUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjQyMjBlMjA3OWZiMTgyMzcxZTBhMWJlN2JkOTYzYjA1YjdjYTcyMjkyNzdlZTVmOTA1MzQ3YzAyZDJjM2JiMzkiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjlmNzNiZWUzNDkzYjY5MTk0NjFhZWQyYzEzNWMyN2I2NTFhMzk5OGUyMjViNDU2OTFhYTk5YmZkYjY4MTYxOTkifQ"
         }
       ]
     }
   ],
   "verification": {
-    "by": "openwiki/0.7.2",
-    "at": "2026-10-23T01:59:51.049Z"
+    "by": "openwiki/0.11.0",
+    "at": "2026-12-31T19:12:10.510Z"
   }
 }

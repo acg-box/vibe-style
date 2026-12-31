@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:03c750b30b6db5d264dc693800afe9450d95d2e3b1ddb1c2fbb72c080c516cd6",
+  "pageVersion": "sha256:0b032866579806e49a1f7f5b0d8362ba1f217ef08b4e846f1f3595c1f9c58317",
   "claims": [
     {
       "id": "claim_a53355b59aac471e86c82a6e8ad1a96f",
@@ -26,7 +26,7 @@
       "evidence": [
         {
           "resource": "repo://scripts/bench-release-vstyle.sh",
-          "version": "repo-file-v1:sha256:a66ae2780e306a009b26adad6205326232a36d1eb90491afdf3d4d632e283747"
+          "version": "repo-file-v1:sha256:c0edced47f9e8f976864cd9643a74aa1ec7559d6529558aa8c23de4e28e628ed"
         }
       ]
     },
@@ -39,20 +39,10 @@
           "version": "repo-file-v1:sha256:970b0cf53a54eebd885913894e1af8f77bfe555ac2323b26bbc7090d6ca618b6"
         }
       ]
-    },
-    {
-      "id": "claim_dd66d9845511456c835ef04a3d32c49d",
-      "statement": "The Benchmarks workflow is scheduled, manually dispatchable, and triggered by selected main changes; it runs both scenarios in one job, retains successful artifacts for 14 days, and fails if either scenario fails.",
-      "evidence": [
-        {
-          "resource": "repo://.github/workflows/benchmark.yml",
-          "version": "repo-file-v1:sha256:05757bdec4c8c50bf82ce76bf8564ef19df285e0b2050985f5f1acba96425558"
-        }
-      ]
     }
   ],
   "verification": {
-    "by": "openwiki/0.7.2",
-    "at": "2026-10-23T01:52:10.637Z"
+    "by": "openwiki/0.11.0",
+    "at": "2026-12-31T19:12:10.510Z"
   }
 }

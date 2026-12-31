@@ -1,18 +1,18 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:31aa9412244d8595a55fb2ef674feaf7b3fc1d560182b218ef5b801c2829682d",
+  "pageVersion": "sha256:776d12e5bdf1391cb35a2d3ca4cb0fab2a57f59e56142ae63e4fb84440b4cf3f",
   "claims": [
     {
       "id": "claim_ff1d6156e6394efdbaf7c60b14af4fb6",
       "statement": "The current registry has 36 Rust rule IDs and six Swift rule IDs, so applicability classes for other Rust rules describe mapping intent rather than additional implemented Swift checks.",
       "evidence": [
         {
-          "resource": "repo://src/style/shared.rs#L15-L58",
-          "version": "repo-lines-v1:sha256:2cb6eeee727ff2cb52fe8cfb308dd6139aa444115ef8ad19b2b50f6a982f890e:eyJzZWxlY3RlZExpbmVDb3VudCI6NDQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijk1MzAxNTA2MDZjYWRiNWYwNDA4YzRhYzJiMDllNmRiZWI1NTE1NmJhMjUwMGIwMGY0YjVjMGUxZGQ0YzJhZWYiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImIwMmQyYzBkNmRjNWU3NGQ5MmZhMTRiOTFkYmVhMjY0MDkwYmViMzVmZGI5MTg4ZDliMzQxMTgxZGNlOWY0Y2UiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjI2NGFhM2M0ZTJkNzczNGFlMzk2NzdiNzc5ZjU2ODIxMWM5ZTYxZjVmOWRkZWY1NDFkMTFiNTk5YTE0OTAzYjAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijk1ZjlmNmY5MTQxNTdhN2Y1YzE0ZmE0MGNkYjNmYjBmOTM0YjYwOWFiMDlmNTg1N2Y4ZTNmMDM1NGYwM2U4Y2MifQ"
+          "resource": "repo://apps/vibe-style/src/style/shared.rs#L15-L58",
+          "version": "repo-lines-v1:sha256:dce8e9d11e59af0741b3fb171431e4a6a5894cb9a3b7794972b4f78ad7a0e498:eyJzZWxlY3RlZExpbmVDb3VudCI6NDQsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6Ijc3MmEwZGFjMjE0OTM3ZDBiZjQ5MThhNDliNzliYjdmOGIxZjdkNjcwZDRjNzA5MjAzZTkzZGQ5NDYyMTViNDMiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjMxMzM1MzI2MmFjM2IxNzM3OGM2MDY1NDBhNzM5YzIwMzdiMDlkYmE3OTA0YWEwYjg5OTllODg1MDRjZWYzMzQiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjI2NGFhM2M0ZTJkNzczNGFlMzk2NzdiNzc5ZjU2ODIxMWM5ZTYxZjVmOWRkZWY1NDFkMTFiNTk5YTE0OTAzYjAiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjNkM2ZjMzEyMTQ5ZDNjN2ZjNGE4ZGNkOGZiMzlkNDgwNmI3MWYyOWMzZmMyNjVlMGJmYTZmZWMyYjc5OTc1MmUifQ"
         },
         {
-          "resource": "repo://src/style/swift.rs#L61-L204",
-          "version": "repo-lines-v1:sha256:6dab31c1aab54a3adccff3dac1d508e1886e6a1d47a708de59e613ba2c0a32bf:eyJzZWxlY3RlZExpbmVDb3VudCI6MTQ0LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiI3ZTY2MmI0Zjk2Zjg4MmY3NWUwOTVmYTBkOTQ4OWZkOGU4MmYxYTFiM2I0N2YwMjgwOGM5MDFlYzFiNGRkNGFhIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiJlNjgwNmYxNTVjNWFjMWFlMjcyMmNhMDZmMmFjOWNhZGNiODgxYjkxMjNjYjYyNGEzYzEwNDc1YjQ0NDlkYzJlIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiJmMzRlNDNjZTRmNDEzZWJlYWI5OTQ5MzEzNTU1YmVkOGQxZWYyOWFmZDNhMGQ3OTJjNGNhOGExZTg4ZTE0NTUyIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiI4MjFkYWQxNGYyYzIxMGMxNThiNjNkYjAyY2Q2ZjM0NjE3MjkyNmFkYjU2NmUwNGE0NGVmZWIwNzhmOGM5YjE3In0"
+          "resource": "repo://apps/vibe-style/src/style/swift.rs#L61-L204",
+          "version": "repo-lines-v1:sha256:f2ae6e506ae0245d572684f855e0f85cc76c3de98172dca328b70bbf7c9ff7d6:eyJzZWxlY3RlZExpbmVDb3VudCI6MTQ0LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiI0ZGM3NjAyMGJhZTcwNTc3ZTY0YjMzMGRjYTgzZmRmMjRmM2Q3NTkzYTAxNTRkOGFiZWM2ZGM2M2Y1ODk3ZmQ5IiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiIwMWJhNDcxOWM4MGI2ZmU5MTFiMDkxYTdjMDUxMjRiNjRlZWVjZTk2NGUwOWMwNThlZjhmOTgwNWRhY2E1NDZiIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiIxN2U5NjZhMzMwYzVhMWYyZmI0NjAyMjQ0MzIxOWY3YzMzMzQyNjRkY2E0ZmYxYWI4NWIwZDEzY2NjNGM0ZTQ0IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiJlODY4YzUzMGIxYTE5ZGU4Y2EwMjljYTk2NDJiMjEyMWY4ZjA1NWE2ZWU0YTVhMzYyMmExNWQ1ODJkMzIyYjk2In0"
         }
       ]
     },
@@ -21,22 +21,22 @@
       "statement": "The first Swift batch checks file naming, symbol imports, pure type aliases, force operators outside tests, large decimal literals, and long functions without producing fixes.",
       "evidence": [
         {
-          "resource": "repo://src/style/swift.rs#L373-L387",
-          "version": "repo-lines-v1:sha256:1a460566ff9388d8cee42c9f492c799426803ae2ab6979d48c5abb1d12e51e3f:eyJzZWxlY3RlZExpbmVDb3VudCI6MTUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjY4YjhlMzU0OTQ1YWVjMTg0MjhmZjg1YzFmOGE2ZGFjY2QzZTA4OTg4NTZkMGEwMjgyMmFkZmI0MjU5MTA5YTEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjViOTY2MzI1ZjI1ZjU4N2FkMWJlZjRhY2E1MGRkZjE5OTliODk1NzEzZmMxMDVlNDJmOWIzOTAyNGMxMWJkZWYiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjdiYzk4ZDZiMGRjNDkyYzUwMTZkZjEwODA1YTNhNTRlYjljMTg0YTVhNjEzN2U3ZjRiZWNmYTBjMjIwNTUwZDAifQ"
+          "resource": "repo://apps/vibe-style/src/style/swift.rs#L373-L387",
+          "version": "repo-lines-v1:sha256:0e5107196969bc6e6d6a56efc372d0e4119f4421dc7b306c508d65727d5b174d:eyJzZWxlY3RlZExpbmVDb3VudCI6MTUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImY5N2M1MDBjOTRlOTc2Yzk4MjNiMDU3NDcwNGVlOWRiNDc2Y2VkNGRmYzdiMDJkNjdlMzY2ZjNlZWE2NmE2ZTUiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUzYTUyNWZhNTY4ZDk3N2I1MTNkYjhlZDBjNWNkNTNiMjBmNzdkN2MwMjMxMjVhNmRkZTU4N2Q2YTEzM2FmOWQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImYwZWQ0NWU0OTNiMmVjNTgyYzkwMDQ0NjczZTYxYjk0ZGNmNjVlMTkyZGNhODRhOTlkZmQ2ZGNkODc4MGI0MDIifQ"
         },
         {
-          "resource": "repo://src/style/swift.rs#L61-L204",
-          "version": "repo-lines-v1:sha256:6dab31c1aab54a3adccff3dac1d508e1886e6a1d47a708de59e613ba2c0a32bf:eyJzZWxlY3RlZExpbmVDb3VudCI6MTQ0LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiI3ZTY2MmI0Zjk2Zjg4MmY3NWUwOTVmYTBkOTQ4OWZkOGU4MmYxYTFiM2I0N2YwMjgwOGM5MDFlYzFiNGRkNGFhIiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiJlNjgwNmYxNTVjNWFjMWFlMjcyMmNhMDZmMmFjOWNhZGNiODgxYjkxMjNjYjYyNGEzYzEwNDc1YjQ0NDlkYzJlIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiJmMzRlNDNjZTRmNDEzZWJlYWI5OTQ5MzEzNTU1YmVkOGQxZWYyOWFmZDNhMGQ3OTJjNGNhOGExZTg4ZTE0NTUyIiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiI4MjFkYWQxNGYyYzIxMGMxNThiNjNkYjAyY2Q2ZjM0NjE3MjkyNmFkYjU2NmUwNGE0NGVmZWIwNzhmOGM5YjE3In0"
+          "resource": "repo://apps/vibe-style/src/style/swift.rs#L61-L204",
+          "version": "repo-lines-v1:sha256:f2ae6e506ae0245d572684f855e0f85cc76c3de98172dca328b70bbf7c9ff7d6:eyJzZWxlY3RlZExpbmVDb3VudCI6MTQ0LCJmaXJzdFNlbGVjdGVkTGluZUhhc2giOiI0ZGM3NjAyMGJhZTcwNTc3ZTY0YjMzMGRjYTgzZmRmMjRmM2Q3NTkzYTAxNTRkOGFiZWM2ZGM2M2Y1ODk3ZmQ5IiwibGFzdFNlbGVjdGVkTGluZUhhc2giOiIwMWJhNDcxOWM4MGI2ZmU5MTFiMDkxYTdjMDUxMjRiNjRlZWVjZTk2NGUwOWMwNThlZjhmOTgwNWRhY2E1NDZiIiwicHJlY2VkaW5nQ29udGV4dExpbmVDb3VudCI6MywicHJlY2VkaW5nQ29udGV4dEhhc2giOiIxN2U5NjZhMzMwYzVhMWYyZmI0NjAyMjQ0MzIxOWY3YzMzMzQyNjRkY2E0ZmYxYWI4NWIwZDEzY2NjNGM0ZTQ0IiwiZm9sbG93aW5nQ29udGV4dExpbmVDb3VudCI6MywiZm9sbG93aW5nQ29udGV4dEhhc2giOiJlODY4YzUzMGIxYTE5ZGU4Y2EwMjljYTk2NDJiMjEyMWY4ZjA1NWE2ZWU0YTVhMzYyMmExNWQ1ODJkMzIyYjk2In0"
         },
         {
-          "resource": "repo://tests/swift_curate.rs",
-          "version": "repo-file-v1:sha256:d1e7bcc80e8ecbd012dded0594f9e03447c8ec4d58829755e562c9d52d8b7fd8"
+          "resource": "repo://apps/vibe-style/tests/swift_curate.rs#L147-L226",
+          "version": "repo-lines-v1:sha256:9df3cb40fef074cb0c5b6150e5007351e33c0bf5e542d1cfcc638d0d7d6b3826:eyJzZWxlY3RlZExpbmVDb3VudCI6ODAsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjJkMzlkMjliNWZhZTE1NDhkYzI2MWFmNGM5N2FiNzgxMDEwZDJmMjY1NjZiZWU3Nzk0Nzk5N2IyYjM3YWI2ODciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjI1YmIxYWY1MjFiZWNkNTVkNzA1NmE4YTlhMGRkMWViY2RhMWZjNzlmZjIzZjc0NTc3NmY0OTk1ODMzNTI5MjMiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6Ijc3ZWFkNDkxYmU5OTBkODMwYzlkZmZhMWYwZWY2NzdkM2VhOGVmMzU4ZDVhNmMzYTc2OTEzYWU1NjUyMjdmYmQifQ"
         }
       ]
     }
   ],
   "verification": {
-    "by": "openwiki/0.7.2",
-    "at": "2026-10-23T01:52:10.637Z"
+    "by": "openwiki/0.11.0",
+    "at": "2026-12-31T19:12:10.510Z"
   }
 }

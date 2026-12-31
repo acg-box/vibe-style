@@ -168,7 +168,7 @@ cd vibe-style
 cargo build --profile final-release --locked --bins
 
 # Install both binaries from the local package.
-cargo install --path . --locked
+cargo install --path apps/vibe-style --locked
 ```
 
 The build writes `vstyle` and `cargo-vstyle` to `target/final-release/`.
@@ -325,6 +325,9 @@ command. Update both the action ref and its `version` input when CI pins a relea
 
 ## Development
 
+The root is a virtual Cargo workspace. The [application manifest](apps/vibe-style/Cargo.toml)
+inherits shared metadata, dependencies and lint rules. Run workspace commands from the root.
+
 Run `cargo make check-deps` to find unused Rust dependencies with `cargo-machete`
 and check the locked dependency graph with `cargo-deny`.
 
@@ -374,18 +377,18 @@ Use fresh local benchmark results for comparisons.
 
 ### Architecture
 
-- `src/cli.rs` maps commands, language selection, and Cargo options to the style engine.
-- `src/style.rs` exposes the style engine and rule coverage to the CLI.
-- `src/style/engine.rs` controls scans, fix rounds, and semantic recovery.
-  `src/style/transaction.rs` records source writes and owns rollback.
-- `src/style/rules.rs` dispatches Rust rules. `shared.rs` owns source contexts and diagnostics;
+- `apps/vibe-style/src/cli.rs` maps commands, language selection, and Cargo options to the style engine.
+- `apps/vibe-style/src/style.rs` exposes the style engine and rule coverage to the CLI.
+- `apps/vibe-style/src/style/engine.rs` controls scans, fix rounds, and semantic recovery.
+  `apps/vibe-style/src/style/transaction.rs` records source writes and owns rollback.
+- `apps/vibe-style/src/style/rules.rs` dispatches Rust rules. `shared.rs` owns source contexts and diagnostics;
   `syntax.rs` owns common Rust syntax helpers.
-- `src/style/workspace.rs` owns Cargo package selection and Git ignore file discovery.
-- `src/style/imports.rs` coordinates import plans. Its child modules own aliases, scopes,
+- `apps/vibe-style/src/style/workspace.rs` owns Cargo package selection and Git ignore file discovery.
+- `apps/vibe-style/src/style/imports.rs` coordinates import plans. Its child modules own aliases, scopes,
   use paths, grouping, local imports, qualification, derives, and shortening. Shared
   analysis, reference rewrites, and rule sequencing have separate owners.
-- The other `src/style/` modules own rule groups, edit application, and semantic checks.
-- `src/style/tests/` groups engine regression tests by responsibility. `tests/` verifies
+- The other `apps/vibe-style/src/style/` modules own rule groups, edit application, and semantic checks.
+- `apps/vibe-style/src/style/tests/` groups engine regression tests by responsibility. `apps/vibe-style/tests/` verifies
   command behavior and source transformations, with shared temporary-directory ownership.
 - The release workflow builds three platform archives, publishes the GitHub Release,
   checks the released action, and publishes the crate to crates.io.
@@ -399,9 +402,9 @@ Use fresh local benchmark results for comparisons.
 ### Project Layout
 
 - The root `Cargo.toml` owns the `vibe-style` package, dependencies, and release profiles.
-- `src/lib.rs` and `src/cli.rs` share command handling between the two executable entry points.
-- `src/style.rs` and `src/style/` own rule checks, file selection, fixes, and semantic validation.
-- `tests/` owns integration tests and regression fixtures.
+- `apps/vibe-style/src/lib.rs` and `apps/vibe-style/src/cli.rs` share command handling between the two executable entry points.
+- `apps/vibe-style/src/style.rs` and `apps/vibe-style/src/style/` own rule checks, file selection, fixes, and semantic validation.
+- `apps/vibe-style/tests/` owns integration tests and regression fixtures.
 - `scripts/` owns the release and semantic benchmark harnesses.
 - `action.yml` owns the composite GitHub Action.
 - `Makefile.toml` defines local checks. `.github/workflows/release.yml` defines release jobs.

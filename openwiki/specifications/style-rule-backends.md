@@ -6,37 +6,37 @@ tags: [specification, rules, backends]
 openwiki:
   roles: [domain, architecture]
   change_kinds: [rules, backend]
-  source_paths: [src/style/shared.rs, src/style/swift.rs, src/style/semantic.rs]
+  source_paths: [apps/vibe-style/src/style/shared.rs, apps/vibe-style/src/style/swift.rs, apps/vibe-style/src/style/semantic.rs]
   symbols: [STYLE_RULE_IDS]
   invariants: [Each registered ID has one documented primary backend classification.]
 sources:
-  - id: openwiki-source-8aff92b86297b651075f02aa
-    resource: repo://src/style/imports/aliases.rs
-  - id: openwiki-source-1b7a09fff186f87a9f892295
-    resource: repo://src/style/imports/analysis.rs
-  - id: openwiki-source-8bafbb1f268d9f7b6c45513e
-    resource: repo://src/style/quality.rs
-  - id: openwiki-source-adcb383dccd0ff7b6608b41c
-    resource: repo://src/style/semantic.rs
-  - id: openwiki-source-05232c26a674118ba025697f
-    resource: repo://src/style/shared.rs
-  - id: openwiki-source-c03e631bb26c1bde452d6532
-    resource: repo://src/style/swift.rs
-  - id: openwiki-source-ddd1dd2ef043c2cd534ba33e
-    resource: repo://src/style/tests/rules.rs
-  - id: openwiki-source-18ddc34d07fdcb8d65c2689c
-    resource: repo://src/style/types/renames.rs
-  - id: openwiki-source-e645da4f9c4a0035b94904d8
-    resource: repo://tests/type_alias_rename.rs
-generated: { by: "codex", at: "2026-10-23T02:37:02.452Z" }
+  - id: openwiki-source-b8e926e0552aa0c8ea99b37f
+    resource: repo://apps/vibe-style/src/style/imports/aliases.rs
+  - id: openwiki-source-32497351970a98c4542f80e0
+    resource: repo://apps/vibe-style/src/style/imports/analysis.rs
+  - id: openwiki-source-e4246a4b8dfabfe17a492157
+    resource: repo://apps/vibe-style/src/style/quality.rs
+  - id: openwiki-source-4deeed74e448a6fa18749881
+    resource: repo://apps/vibe-style/src/style/semantic.rs
+  - id: openwiki-source-67f64a2d1c70d4d4958e19b6
+    resource: repo://apps/vibe-style/src/style/shared.rs
+  - id: openwiki-source-79aa67fef8cda1e0a7f01b73
+    resource: repo://apps/vibe-style/src/style/swift.rs
+  - id: openwiki-source-2c7742cda347fe7624a3ca73
+    resource: repo://apps/vibe-style/src/style/tests/rules.rs
+  - id: openwiki-source-742ff27c5b67146d79086f9e
+    resource: repo://apps/vibe-style/src/style/types/renames.rs
+  - id: openwiki-source-4cb7cac5c6f49840b5c03a3b
+    resource: repo://apps/vibe-style/tests/type_alias_rename.rs
+generated: { by: "codex", at: "2026-12-31T19:12:10.510Z" }
 verified:
-  - by: openwiki/0.7.2
-    at: 2026-10-23T02:37:02.452Z
+  - by: openwiki/0.11.0
+    at: 2026-12-31T19:12:10.510Z
 ---
 
 # Style Rule Backend Classification
 
-**Purpose:** Document the primary evidence backend for every style rule registered in `src/style/shared.rs`.
+**Purpose:** Document the primary evidence backend for every style rule registered in `apps/vibe-style/src/style/shared.rs`.
 
 **Status:** normative.
 
@@ -66,7 +66,7 @@ verified:
 
 Update this list whenever `STYLE_RULE_IDS` or a rule's primary evidence source changes. Validate with the focused family tests and the shared all-target test when registration or dispatch changes.
 
-`rules.rs` owns Rust dispatch. Numeric rules use a single syntax-token pass for ordinary literals and macro token trees. The registry has 36 Rust IDs and six Swift IDs. Serde default attributes are preserved and have no dedicated active rule. Import policy is distributed across `src/style/imports/`, while compiler validation remains in `semantic.rs`.
+`rules.rs` owns Rust dispatch. Numeric rules use a single syntax-token pass for ordinary literals and macro token trees. The registry has 36 Rust IDs and six Swift IDs. Serde default attributes are preserved and have no dedicated active rule. Import policy is distributed across `apps/vibe-style/src/style/imports/`, while compiler validation remains in `semantic.rs`.
 
 ## Binding and validation scope
 

@@ -6,21 +6,21 @@ tags: [specification, imports, derives, fixes]
 openwiki:
   roles: [domain, testing]
   change_kinds: [fixes, ordering]
-  source_paths: [src/style/imports.rs, src/style/imports/derives.rs, src/style/imports/shortening.rs, src/style/imports/qualification.rs, src/style/engine.rs]
+  source_paths: [apps/vibe-style/src/style/imports.rs, apps/vibe-style/src/style/imports/derives.rs, apps/vibe-style/src/style/imports/shortening.rs, apps/vibe-style/src/style/imports/qualification.rs, apps/vibe-style/src/style/engine.rs]
   symbols: [RUST-STYLE-IMPORT-008, RUST-STYLE-IMPORT-009, RUST-STYLE-IMPORT-011]
-  test_paths: [src/style/tests/derives.rs, src/style/tests/shortening.rs, src/style/tests/interactions.rs, tests/pub_use_self_group.rs]
+  test_paths: [apps/vibe-style/src/style/tests/derives.rs, apps/vibe-style/src/style/tests/shortening.rs, apps/vibe-style/src/style/tests/interactions.rs, apps/vibe-style/tests/pub_use_self_group.rs]
   invariants: [Path rewrites precede derive ordering; overlapping edits are not emitted in the same collection round; a later pass rereads rewritten source.]
 verified:
-  - by: openwiki/0.7.2
-    at: 2026-10-23T01:52:10.637Z
+  - by: openwiki/0.11.0
+    at: 2026-12-31T19:12:10.510Z
 sources:
-  - id: openwiki-source-f9df7723e0c608a7d6d83f07
-    resource: repo://src/style/imports.rs
-  - id: openwiki-source-f1c91c675c1949978a65b5f4
-    resource: repo://src/style/imports/derives.rs
-  - id: openwiki-source-3ff0d32085848fe3db454f15
-    resource: repo://src/style/tests/shortening.rs
-generated: { by: "codex", at: "2026-10-23T01:52:10.637Z" }
+  - id: openwiki-source-7566cce8f7e319dad77769fd
+    resource: repo://apps/vibe-style/src/style/imports.rs
+  - id: openwiki-source-68954a4a8df94ff038907f1a
+    resource: repo://apps/vibe-style/src/style/imports/derives.rs
+  - id: openwiki-source-e66fa1306362bfe65f0a2ce5
+    resource: repo://apps/vibe-style/src/style/tests/shortening.rs
+generated: { by: "codex", at: "2026-12-31T19:12:10.510Z" }
 ---
 
 # Import and Derive Interaction
@@ -51,4 +51,4 @@ The path rewrite and import insertion occur first; ordering occurs on a later pa
 
 ## Implementation and verification
 
-`imports.rs` coordinates path rules before `derives::apply_import011_derive_order_rule`. `derives.rs` owns overlap detection and ordering; `shortening.rs` and `qualification.rs` own path policy. `engine.rs` rereads source between bounded fix passes. The focused convergence case is `import011_converges_after_import008_shortens_derive_paths` in `src/style/tests/shortening.rs`; derive ordering and unresolved-entry cases are in `src/style/tests/derives.rs`.
+`imports.rs` coordinates path rules before `derives::apply_import011_derive_order_rule`. `derives.rs` owns overlap detection and ordering; `shortening.rs` and `qualification.rs` own path policy. `engine.rs` rereads source between bounded fix passes. The focused convergence case is `import011_converges_after_import008_shortens_derive_paths` in `apps/vibe-style/src/style/tests/shortening.rs`; derive ordering and unresolved-entry cases are in `apps/vibe-style/src/style/tests/derives.rs`.

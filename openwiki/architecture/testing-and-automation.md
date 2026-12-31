@@ -1,14 +1,14 @@
 ---
 type: Automation Reference
 title: Testing, CI, Release, and OpenWiki Automation
-description: Repository task entrypoints, focused and broad validation, composite Action behavior, release publication, benchmark workflow routing, and scheduled OpenWiki updates.
+description: Repository task entrypoints, focused and broad validation, composite Action behavior, release publication, local benchmark tasks, and scheduled OpenWiki updates.
 tags: [testing, ci, release, automation]
 openwiki:
   roles: [testing, delivery, operations]
   change_kinds: [ci, release, documentation]
   source_paths: [Makefile.toml, action.yml, .github/workflows/release.yml, scripts/bench-release-vstyle.sh, scripts/bench-semantic-vstyle.sh]
   symbols: [check, lint, test, bench-release-vstyle, bench-semantic-vstyle]
-  test_paths: [tests/swift_curate.rs, tests/let_mut_reorder.rs, tests/type_alias_rename.rs, tests/mod007_super_import.rs, src/style/tests/interactions.rs, src/style/tests/layout.rs]
+  test_paths: [apps/vibe-style/tests/swift_curate.rs, apps/vibe-style/tests/let_mut_reorder.rs, apps/vibe-style/tests/type_alias_rename.rs, apps/vibe-style/tests/mod007_super_import.rs, apps/vibe-style/src/style/tests/interactions.rs, apps/vibe-style/src/style/tests/layout.rs]
   invariants: [The Action performs read-only curate; local lint uses tune --strict; release publishes both vstyle and cargo-vstyle binaries.]
   validation_commands: [cargo test --all-targets --all-features]
 sources:
@@ -16,24 +16,24 @@ sources:
     resource: repo://.github/workflows/release.yml
   - id: openwiki-source-96d0addee4aedab20d360121
     resource: repo://action.yml
+  - id: openwiki-source-887d8dc325067da81edf1b81
+    resource: repo://apps/vibe-style/src/style/tests/interactions.rs
+  - id: openwiki-source-b8a29e926a019231d0966752
+    resource: repo://apps/vibe-style/src/style/tests/layout.rs
+  - id: openwiki-source-e9b2df8cd24946f724e863d0
+    resource: repo://apps/vibe-style/tests/mod007_super_import.rs
+  - id: openwiki-source-4cb7cac5c6f49840b5c03a3b
+    resource: repo://apps/vibe-style/tests/type_alias_rename.rs
   - id: openwiki-source-c8b1a2a9f2113ec43d4066da
     resource: repo://Makefile.toml
   - id: openwiki-source-111747efc627ea82ca555afb
     resource: repo://scripts/bench-release-vstyle.sh
   - id: openwiki-source-59a609e749db71d05073a492
     resource: repo://scripts/bench-semantic-vstyle.sh
-  - id: openwiki-source-a4b9ffa3de3507d90865fcc9
-    resource: repo://src/style/tests/interactions.rs
-  - id: openwiki-source-05c1e7ac5fb2ebbe04623fb5
-    resource: repo://src/style/tests/layout.rs
-  - id: openwiki-source-c7b7f1d0eae5d93ce0817638
-    resource: repo://tests/mod007_super_import.rs
-  - id: openwiki-source-e645da4f9c4a0035b94904d8
-    resource: repo://tests/type_alias_rename.rs
-generated: { by: "codex", at: "2026-12-18T09:46:52.618Z" }
+generated: { by: "codex", at: "2026-12-31T19:12:10.510Z" }
 verified:
-  - by: openwiki/0.10.0
-    at: 2026-12-18T09:46:52.618Z
+  - by: openwiki/0.11.0
+    at: 2026-12-31T19:12:10.510Z
 ---
 
 # Testing and Automation
@@ -48,11 +48,11 @@ Run `cargo make bench-release-vstyle` or `cargo make bench-semantic-vstyle` to c
 
 ## Test ownership
 
-`src/style/tests/` groups engine regression cases by responsibility while keeping access to private helpers. The integration tests cover CLI diagnostics, code changes and package boundaries. Their shared `tests/support/fixture.rs` creates unique temporary roots and removes only its owned root on drop.
+`apps/vibe-style/src/style/tests/` groups engine regression cases by responsibility while keeping access to private helpers. The integration tests cover CLI diagnostics, code changes and package boundaries. Their shared `apps/vibe-style/tests/support/fixture.rs` creates unique temporary roots and removes only its owned root on drop.
 
-`tests/type_alias_rename.rs` runs each binding-sensitive fixture before and after `tune` and compares its output. The cases cover enum variants with the same spelling as a type alias, distinct aliases in separate modules, private qualified targets, generic type/value shadows, and import aliases that conflict with generic parameters. These tests catch changes that Cargo can accept while program behavior changes.
+`apps/vibe-style/tests/type_alias_rename.rs` runs each binding-sensitive fixture before and after `tune` and compares its output. The cases cover enum variants with the same spelling as a type alias, distinct aliases in separate modules, private qualified targets, generic type/value shadows, and import aliases that conflict with generic parameters. These tests catch changes that Cargo can accept while program behavior changes.
 
-`tests/mod007_super_import.rs` checks whole-line inline modules, same-line adjacent test functions, and multiline imports. It runs `cargo test -- --list` after tuning and requires the retained test function to appear. Internal edit regressions cover exact same-line item spans, balanced enclosing braces, complete literal prefixes, Unicode lifetimes, and module documentation with Unicode names or inline block comments.
+`apps/vibe-style/tests/mod007_super_import.rs` checks whole-line inline modules, same-line adjacent test functions, and multiline imports. It runs `cargo test -- --list` after tuning and requires the retained test function to appear. Internal edit regressions cover exact same-line item spans, balanced enclosing braces, complete literal prefixes, Unicode lifetimes, and module documentation with Unicode names or inline block comments.
 
 ## Validation routing
 

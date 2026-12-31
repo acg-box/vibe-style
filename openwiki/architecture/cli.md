@@ -6,27 +6,33 @@ tags: [cli, rust, swift, user-workflow]
 openwiki:
   roles: [repository, workflow]
   change_kinds: [public-api, behavior]
-  source_paths: [src/cli.rs, src/main.rs]
+  source_paths: [apps/vibe-style/src/cli.rs, apps/vibe-style/src/main.rs]
   symbols: [Cli, Command, CargoCliOptions, Cli::run, normalize_args]
-  test_paths: [src/cli.rs, src/main.rs]
+  test_paths: [apps/vibe-style/src/cli.rs, apps/vibe-style/src/main.rs]
   invariants: [curate and tune require --language; tune is non-strict-success by default and strict mode fails when violations remain.]
   validation_commands: [cargo test cli]
 sources:
+  - id: openwiki-source-de0277f3f1f3b167d6995617
+    resource: repo://apps/vibe-style/Cargo.toml
+  - id: openwiki-source-02b9866f0ab468aa812cb8c0
+    resource: repo://apps/vibe-style/src/bin/cargo-vstyle.rs
+  - id: openwiki-source-61d4a75ab48f2211d41b77f3
+    resource: repo://apps/vibe-style/src/cli.rs
+  - id: openwiki-source-e3bea8b8b4567b0417659670
+    resource: repo://apps/vibe-style/src/lib.rs
+  - id: openwiki-source-0256c73dd96cce1bbb8a6bb7
+    resource: repo://apps/vibe-style/src/main.rs
   - id: openwiki-source-651d1fb6c9e49916a916ab51
     resource: repo://Cargo.toml
-  - id: openwiki-source-c38906bbfa9e9c69417b11b5
-    resource: repo://src/cli.rs
-  - id: openwiki-source-b55a21a31ede1b56cd31a6a6
-    resource: repo://src/main.rs
-generated: { by: "codex", at: "2026-10-23T01:52:10.637Z" }
+generated: { by: "codex", at: "2026-12-31T19:12:10.510Z" }
 verified:
-  - by: openwiki/0.7.2
-    at: 2026-10-23T01:59:51.049Z
+  - by: openwiki/0.11.0
+    at: 2026-12-31T19:12:10.510Z
 ---
 
 # CLI
 
-`src/cli.rs` defines the `Cli` parser, three commands, cargo-like selection options, and process exit behavior. `src/main.rs` removes an optional `vstyle` argument in the `cargo-vstyle vstyle ...` shape before Clap parses the command.
+`apps/vibe-style/src/cli.rs` defines the `Cli` parser, three commands, cargo-like selection options, and process exit behavior. `apps/vibe-style/src/lib.rs` removes an optional `vstyle` argument in the `cargo-vstyle vstyle ...` shape before Clap parses the command.
 
 ## Commands and options
 
@@ -39,7 +45,7 @@ verified:
 ```mermaid
 sequenceDiagram
   participant User
-  participant Binary as main.rs
+  participant Binary as lib.rs
   participant Parser as Cli
   participant Engine as style
   User->>Binary: vstyle or cargo-vstyle arguments
@@ -52,4 +58,4 @@ sequenceDiagram
 
 ## Change surface and checks
 
-Keep parser fields and conversion in `CargoCliOptions::as_options` synchronized with `CargoOptions`. If adding a command, update `Command`, `Cli::run`, help text, and focused parser tests in `src/cli.rs`; if the cargo-subcommand shape changes, update `normalize_args` and its unit test in `src/main.rs`. Validate with `cargo test cli` or the narrower `cargo test --bin vstyle cli::tests::parses_tune_subcommand` when appropriate.
+Keep parser fields and conversion in `CargoCliOptions::as_options` synchronized with `CargoOptions`. If adding a command, update `Command`, `Cli::run`, help text, and focused parser tests in `apps/vibe-style/src/cli.rs`; if the cargo-subcommand shape changes, update `normalize_args` and its unit test in `apps/vibe-style/src/main.rs`. Validate with `cargo test cli` or the narrower `cargo test --bin vstyle cli::tests::parses_tune_subcommand` when appropriate.
