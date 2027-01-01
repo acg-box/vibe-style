@@ -1,19 +1,19 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:5332463bbb678d4d5f748b488fe11c81b0ef3cc0cc414928b27126ef75fd21a7",
+  "pageVersion": "sha256:0504e77ead5c337d13f561a792de7880e3165d1565a22af4efac48ba5e48653e",
   "claims": [
     {
-      "id": "claim_98e02a371a2e4f15899fe8ae25c58bcc",
+      "id": "claim_d7b7d4cc73c04cddbdc02db974a196bc",
       "statement": "Repository agent guidance treats source and tests as behavioral authority and delegates generated documentation updates to OpenWiki.",
       "evidence": [
         {
-          "resource": "repo://AGENTS.md#L11-L14",
-          "version": "repo-lines-v1:sha256:765d01f6792cf6ff04de60089c0c3eddb18d4c56368397cfbc2b541e4110bef5:eyJzZWxlY3RlZExpbmVDb3VudCI6NCwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMmNiM2Q0YTQ2NjliZGM3YTQwZDk4MDc3MzVkZjYwOGJmZTMxZDM4NjA2N2M5OTliNzUwYWFjNjMyYzFiNmQzMSIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiOWFmZjgwOGViZDlhMGFkZjE3ZjczYjEzMzU4OTgzNmI5MTVjYWUzYjllYzg5MjAxM2FjMjczNzQ0OWYzMDcwOSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiOWM5MGE3YjU5ZmEwNjFhOTU2YzE5MTIxOTkyYWQ4ZDFmOTk2ZGMwOGE3YjQ1ODhlYjJjYjk4MzU0YjdmMTU0ZCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjIsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiMzA4OWRmOTNmOGJhNTdhNGRkYmZkOGYwMTM5NjJjMzk3OGNlNGRiNjgxOTljNGRhNjY2NjQ5YjA5OTZjZWRhOSJ9"
+          "resource": "repo://AGENTS.md#L3-L21",
+          "version": "repo-lines-v1:sha256:b853c52248506d7c91daaad21161bffe98382723e01874c56a400cb5f05c8a8c:eyJzZWxlY3RlZExpbmVDb3VudCI6MTksImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjA5MWQzNzY1ZGUyYWY2M2M5ZjMyMTI4M2RhMTk2N2FiY2ZmNzBmNGZlODQ1MWZjYTYyMmE4YjIxMjg0YjQzY2UiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6ImJkOTQwYWZhN2ZiZjZhMThhMjk4NDVhY2I5NWJkOTg4N2QyYzU5NDAzNmQyZTZjZDM4MWY4M2I1NWQyZjI4ZGEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjoyLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjdjMzQyZTc4OGU4MTllM2UzOGRmZjI1NDI5N2ZhODAzYzZhNTk0ZTJmNjM3MTkwNDQ3MmVlNzZlMGE0NjU2Y2UiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImViMWJjNWJjNGEyMzdmNTc4ZTZhZjRhNDE1ZDA2NDdmOTkxMGIwM2IzNjRlMWUyN2MxZjFkYmFhNzQzZDAzYmEifQ"
         }
       ]
     },
     {
-      "id": "claim_39365e7f715647f6a524b271c2f214c7",
+      "id": "claim_b9a4ae052b1d4b8cacff41b7f965cb8b",
       "statement": "The documentation classification must track the current 42-entry Rust and Swift registry, which contains no Serde-specific rule.",
       "evidence": [
         {
@@ -23,7 +23,7 @@
       ]
     },
     {
-      "id": "claim_7cb8429a635d49848e48674dfd9ba87c",
+      "id": "claim_ff039f51e3f94a10970b87050bd70fa5",
       "statement": "The code exposes engine and workspace ownership separately, keeps private engine regression modules by responsibility, and shares benchmark setup across both entrypoints.",
       "evidence": [
         {
@@ -45,7 +45,7 @@
       ]
     },
     {
-      "id": "claim_a72725e333534812bc532c4a6b20870f",
+      "id": "claim_5675214db48b4201b26047d8015d45b7",
       "statement": "Current code routing includes shared AST import bindings in syntax.rs, declared module identity in module_tree.rs, and scoped type-alias planning in types/renames.rs.",
       "evidence": [
         {
@@ -69,6 +69,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2026-12-31T19:12:10.510Z"
+    "at": "2027-01-01T06:34:27.133Z"
   }
 }

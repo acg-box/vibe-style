@@ -13,7 +13,7 @@ openwiki:
   validation_commands: [cargo make bench-semantic-vstyle]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-31T19:12:10.510Z
+    at: 2027-01-01T06:34:27.133Z
 sources:
   - id: openwiki-source-4deeed74e448a6fa18749881
     resource: repo://apps/vibe-style/src/style/semantic.rs
@@ -21,7 +21,7 @@ sources:
     resource: repo://apps/vibe-style/tests/let_mut_reorder.rs
   - id: openwiki-source-59a609e749db71d05073a492
     resource: repo://scripts/bench-semantic-vstyle.sh
-generated: { by: "codex", at: "2026-12-31T19:12:10.510Z" }
+generated: { by: "codex", at: "2027-01-01T06:34:27.133Z" }
 ---
 
 # Semantic Validation
@@ -53,4 +53,4 @@ Compiler output is scoped back to selected style files. Import suggestions are a
 
 ## Validation
 
-Use `cargo make bench-semantic-vstyle` for semantic changes. The harness builds `final-release` by default, creates a temporary fixture with safe and unsafe `let mut` cases, records cold and warm tune timings with actual Cargo validation on both runs under `target/vstyle-bench-semantic/`, and removes the fixture. Use `cargo test --test let_mut_reorder` for focused behavioral evidence. Release-wide evidence is separate in [benchmark tracking](../runbooks/benchmark-tracking.md).
+Use `cargo make bench-semantic-vstyle` for semantic changes. The harness builds `final-release` by default, creates a temporary fixture with safe and unsafe `let mut` cases, records cold and warm tune timings with actual Cargo validation on both runs under `target/vstyle-bench-semantic/`, and removes the fixture. Use `cargo test --test let_mut_reorder` for focused behavioral evidence. Release-wide evidence is separate in [benchmark tracking](../operations/benchmark-tracking.md).

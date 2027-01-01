@@ -1,3 +1,25 @@
+# Vibe Style
+
+- Source and tests define behavior. Check affected CLI or action consumers
+  when changing a public contract. Preserve full diagnostics on failure.
+- Use the pinned tools. Run the narrowest relevant tests. Review the diff
+  after `cargo make check` because it applies fixes and formatting.
+- Keep credentials out of documentation and examples.
+
+## Project knowledge
+
+- Use the [quickstart](openwiki/quickstart.md) to find the page for your task.
+- Before changing rule semantics, read [rule backends](openwiki/specifications/style-rule-backends.md).
+- For performance work, read [benchmark tracking](openwiki/operations/benchmark-tracking.md).
+- Before reorganizing documentation, read [agent context](openwiki/workflows/agent-context.md).
+- Keep recurring rules here. Record settled decisions and their reasons in the
+  relevant OpenWiki page when they change. Distinguish plans from verified behavior.
+- After the code and tests settle, use `$openwiki` in this session to update
+  affected pages before delivery. Verify the cited source and tests. Skip
+  unchanged content. Report incomplete updates.
+- Sunday maintenance uses Codex to check for omissions. Keep wiki work out
+  of GitHub Actions and PR checks.
+
 <!-- OPENWIKI:START -->
 
 ## OpenWiki
