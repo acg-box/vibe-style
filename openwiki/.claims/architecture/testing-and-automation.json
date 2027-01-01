@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "pageVersion": "sha256:e609427f8776034d1b8eef3cda2cf065fc2b5d9c3a5cdb7df2d7a3c51f9e5e24",
+  "pageVersion": "sha256:432389ff5ef576316ab238e77d3ccb7de636c06a4acdfd9ed87e9c82d1dc208c",
   "claims": [
     {
       "id": "claim_b56cfd18d8874057ba733ec355371538",
@@ -36,7 +36,7 @@
       "evidence": [
         {
           "resource": "repo://.github/workflows/release.yml",
-          "version": "repo-file-v1:sha256:23a64da2b585614881df8a90c23863978601a020dccc2a808ae7c780d783fbb5"
+          "version": "repo-file-v1:sha256:2f8291b179aa8fb6d1459e02c799e7c6ddd42f5b51eae769883ab0a706a09610"
         }
       ]
     },
@@ -97,6 +97,6 @@
   ],
   "verification": {
     "by": "openwiki/0.11.0",
-    "at": "2027-01-01T06:34:27.133Z"
+    "at": "2027-01-01T09:01:13.892Z"
   }
 }
