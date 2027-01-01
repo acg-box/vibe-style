@@ -30,10 +30,10 @@ sources:
     resource: repo://scripts/bench-release-vstyle.sh
   - id: openwiki-source-59a609e749db71d05073a492
     resource: repo://scripts/bench-semantic-vstyle.sh
-generated: { by: "codex", at: "2026-12-31T19:12:10.510Z" }
+generated: { by: "codex", at: "2027-01-01T06:34:27.133Z" }
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-31T19:12:10.510Z
+    at: 2027-01-01T06:34:27.133Z
 ---
 
 # Testing and Automation
@@ -42,9 +42,9 @@ Use `cargo make check` for the full local sequence. It runs `lint`, `fmt` and `t
 
 `cargo make lint` applies Clippy fixes and runs the current vstyle source with `cargo run --locked --all-features --bin vstyle -- tune` in strict mode. Use `cargo make fmt` for nightly rustfmt and Taplo. The composite Action runs read-only `curate` for Rust or Swift. It uses workspace mode by default and accepts extra arguments. It can use a release archive or build both local binaries.
 
-Release workflow behavior is owned by `.github/workflows/release.yml`: tag pushes build and publish binary artifacts, run the released composite Action against the exact tag, then publish to crates.io. A manual dispatch accepts an existing release tag, requires an annotated tag that points at the checked-out commit, verifies the released Action, removes downloaded release binaries, requires a clean checkout, and republishes with `cargo publish --locked`; inspect the workflow for the exact target matrix, archive naming and permissions before changing release behavior. The benchmark workflow runs release and semantic steps in one job. Each step retains its own outcome, summary, and artifact lane. A final gate fails if either benchmark failed. Successful run artifacts remain available for 14 days; see [benchmark tracking](../runbooks/benchmark-tracking.md).
+Release workflow behavior is owned by `.github/workflows/release.yml`: tag pushes build and publish binary artifacts, run the released composite Action against the exact tag, then publish to crates.io. A manual dispatch accepts an existing release tag, requires an annotated tag that points at the checked-out commit, verifies the released Action, removes downloaded release binaries, requires a clean checkout, and republishes with `cargo publish --locked`; inspect the workflow for the exact target matrix, archive naming and permissions before changing release behavior. The benchmark workflow runs release and semantic steps in one job. Each step retains its own outcome, summary, and artifact lane. A final gate fails if either benchmark failed. Successful run artifacts remain available for 14 days; see [benchmark tracking](../operations/benchmark-tracking.md).
 
-Run `cargo make bench-release-vstyle` or `cargo make bench-semantic-vstyle` to collect performance evidence separately. Use the [documentation procedure](../agent-context.md#documentation-ownership) for OpenWiki updates.
+Run `cargo make bench-release-vstyle` or `cargo make bench-semantic-vstyle` to collect performance evidence separately. Use the [documentation procedure](../workflows/agent-context.md#documentation-ownership) for OpenWiki updates.
 
 ## Test ownership
 

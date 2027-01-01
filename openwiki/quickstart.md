@@ -5,8 +5,10 @@ description: Canonical map for the vibe-style Rust and Swift style checker, its 
 tags: [vibe-style, navigation, rust, swift]
 verified:
   - by: openwiki/0.11.0
-    at: 2026-12-31T19:12:10.510Z
+    at: 2027-01-01T06:34:27.133Z
 sources:
+  - id: openwiki-source-8037e2358a2c4f9b2c722a11
+    resource: repo://AGENTS.md
   - id: openwiki-source-61d4a75ab48f2211d41b77f3
     resource: repo://apps/vibe-style/src/cli.rs
   - id: openwiki-source-25f1921e8ade549e1f7c4261
@@ -27,7 +29,7 @@ sources:
     resource: repo://scripts/bench-release-vstyle.sh
   - id: openwiki-source-59a609e749db71d05073a492
     resource: repo://scripts/bench-semantic-vstyle.sh
-generated: { by: "codex", at: "2026-12-31T19:12:10.510Z" }
+generated: { by: "codex", at: "2027-01-01T06:34:27.133Z" }
 ---
 
 # vibe-style Wiki Quickstart
@@ -44,9 +46,9 @@ generated: { by: "codex", at: "2026-12-31T19:12:10.510Z" }
 - [Swift](architecture/swift.md) covers the source-text lane and applicability boundary.
 - [Automation and release](architecture/testing-and-automation.md) covers local tasks, the GitHub Action and release builds.
 - [Backend specification](specifications/style-rule-backends.md), [derive interaction](specifications/style-import-derive-interactions.md), [Swift applicability](specifications/swift-style-rule-applicability.md), and [tune failure atomicity](specifications/tune-failure-atomicity.md) are normative.
-- [Benchmark runbook](runbooks/benchmark-tracking.md) routes performance evidence.
-- [Documentation map](reference/documentation-map.md) records the full former `docs/` migration and document contracts.
-- [Agent context](agent-context.md) records documentation ownership and safe-change boundaries.
+- [Benchmark runbook](operations/benchmark-tracking.md) routes performance evidence.
+- [Documentation map](workflows/documentation-map.md) records the full former `docs/` migration and document contracts.
+- [Agent context](workflows/agent-context.md) records documentation ownership and safe-change boundaries.
 - [Decisions](decisions/index.md) is the rationale lane; it is currently empty because no durable decision topic existed.
 
 ## Task routing
@@ -61,8 +63,8 @@ generated: { by: "codex", at: "2026-12-31T19:12:10.510Z" }
 | Change Swift support | [Swift](architecture/swift.md) and [Swift applicability](specifications/swift-style-rule-applicability.md) | `apps/vibe-style/src/style/swift.rs` | `apps/vibe-style/tests/swift_curate.rs` | `cargo test --test swift_curate` |
 | Change import or derive ordering | [Rules](architecture/rules.md) and [derive interaction](specifications/style-import-derive-interactions.md) | `apps/vibe-style/src/style/imports.rs`, `apps/vibe-style/src/style/imports/` | `apps/vibe-style/src/style/tests/` import groups | `cargo test --all-targets` |
 | Change release or Action behavior | [Automation and release](architecture/testing-and-automation.md) | `action.yml`, `.github/workflows/release.yml` | workflow review | `cargo build --profile final-release --locked --bins` |
-| Choose benchmark evidence | [Benchmark runbook](runbooks/benchmark-tracking.md) | `scripts/bench-*.sh` | committed source snapshots and local results | selected benchmark command |
-| Change documentation | [Agent context](agent-context.md) and [Documentation map](reference/documentation-map.md) | `/openwiki` | link and coverage review | `openwiki code --update --print` |
+| Choose benchmark evidence | [Benchmark runbook](operations/benchmark-tracking.md) | `scripts/bench-*.sh` | committed source snapshots and local results | selected benchmark command |
+| Change documentation | [Agent context](workflows/agent-context.md) and [Documentation map](workflows/documentation-map.md) | `/openwiki` | link and coverage review | `openwiki code --update --print` |
 
 ## Install and use
 
@@ -80,4 +82,12 @@ Run `cargo make lint` to apply Clippy fixes and run strict `vstyle tune` from th
 
 ## Backlog
 
-Run the [benchmark scripts](runbooks/benchmark-tracking.md) to collect fresh results. Keep the results with the change that they measure.
+Run the [benchmark scripts](operations/benchmark-tracking.md) to collect fresh results. Keep the results with the change that they measure.
+
+## Keep the guide current
+
+When a decision changes, record its rationale on the page that owns it.
+After implementation, check the behavior against the source and tests.
+Use [the repository instructions](../AGENTS.md#project-knowledge) to update
+affected pages through OpenWiki before delivery. Codex checks for missed
+updates on Sundays.

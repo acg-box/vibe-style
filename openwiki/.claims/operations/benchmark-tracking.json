@@ -1,0 +1,56 @@
+{
+  "schemaVersion": 1,
+  "pageVersion": "sha256:0d5d8d984331b76c923a2ba29fdaa3db581899ad7ec795c8a2393dc1fd3a5fe1",
+  "claims": [
+    {
+      "id": "claim_b40121a7a26042f885f4daa20d322760",
+      "statement": "Both benchmark entrypoints share profile selection, locked binary builds, commit/version metadata, timing, and nonzero status propagation through benchmark-common.bash.",
+      "evidence": [
+        {
+          "resource": "repo://scripts/bench-release-vstyle.sh#L1-L6",
+          "version": "repo-lines-v1:sha256:e82db838a5990e4f8a7a0842edcbc51af3d2fc0869ffdabca717dde33db0dfcf:eyJzZWxlY3RlZExpbmVDb3VudCI6NiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMWQ5NWZjMDRhODBjOTUyZjQ5Y2U0MTg4NjI3YzUzYjBmYmU4YzQ0MDQxYjk1MmQ1OTJhY2QxZGU5OTg2MTQ2NiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiNGZiMDI3YjIxYjQ5MTI0NDY1YmUyZmZkNTBjZDE2NWJjZWRmNTlkYTUxNGVjMWUxN2Y4NTE1Nzc5OTlhMDExZiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjAsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZTNiMGM0NDI5OGZjMWMxNDlhZmJmNGM4OTk2ZmI5MjQyN2FlNDFlNDY0OWI5MzRjYTQ5NTk5MWI3ODUyYjg1NSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiYjIwY2ZlYzUwN2M1NjdkOWIxMjFiZjg4NjIwOGU5MDkzNWRhZDI5ZWFjNzViM2JkZDFkODM2OGY5NGQxZjk0NSJ9"
+        },
+        {
+          "resource": "repo://scripts/bench-semantic-vstyle.sh#L1-L6",
+          "version": "repo-lines-v1:sha256:34ef512eb8fdbeeea4b82927acb0c6321161e122be485c0b6112971d3ac0db63:eyJzZWxlY3RlZExpbmVDb3VudCI6NiwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMWQ5NWZjMDRhODBjOTUyZjQ5Y2U0MTg4NjI3YzUzYjBmYmU4YzQ0MDQxYjk1MmQ1OTJhY2QxZGU5OTg2MTQ2NiIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiODJmMWJjYTc1NmVkYTM1MzkxMWIzZDhkNjc4YjgxNmI5NDU2NDg0NDc5OTE2ZWVhYTQxMzhhYjNjYTkzZWNiYSIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjAsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiZTNiMGM0NDI5OGZjMWMxNDlhZmJmNGM4OTk2ZmI5MjQyN2FlNDFlNDY0OWI5MzRjYTQ5NTk5MWI3ODUyYjg1NSIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiOWNmN2RhZWQ5NWRmM2VkMDk3OThjZWY2MTNhNmYwYmU1NWMxZDhkOTI4YWQwNDYyNDg4ZjE2MGZiMTQ3ZWExMyJ9"
+        },
+        {
+          "resource": "repo://scripts/benchmark-common.bash#L31-L77",
+          "version": "repo-lines-v1:sha256:1d8d04ef43695cec43b9d0d3b4eec84984c16d9ddab8ac57723eabbfded0f9f3:eyJzZWxlY3RlZExpbmVDb3VudCI6NDcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6ImE0ODIzMWZjZWI5YjNhZjdjZTU1MDk4Y2Y4YmQ0NGQxZDZhYzMyMTdiMGVmOTM5YmYxNmFlMTA2NDAyMDYyOWEiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjQxMmNhMzQ1Y2NmNzViZjljMDgwNmJjZTY5NWJlOGRlODA4Yjc5OTg0MjUxYTdhNTRkMjAyY2Y2MTAxZGQ0NTEiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImQ5YmIyYWVhN2JhMGE5NjlhMjcwZTZlYWFiMzE1ZjA1MzE2YWRlMjhmYjk5NTMzYWUxMTdkNDc2NmFjYzc1NzciLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_d18effd760d64c36a6d3b38e9caf7df5",
+      "statement": "The release scenario runs curate and tune on an owned temporary git archive snapshot of HEAD, while the binary is built locally; uncommitted source changes are absent from the scenario snapshot.",
+      "evidence": [
+        {
+          "resource": "repo://scripts/bench-release-vstyle.sh#L5-L16",
+          "version": "repo-lines-v1:sha256:fea2d64aae1caa6df02ed902fb72cec249df7ac27ab4f0492049640cc141d527:eyJzZWxlY3RlZExpbmVDb3VudCI6MTIsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAwYmEyYjA2YzQwMDVhZWJhZTdiNjVhODA4Y2YzYjUyNzIzOGQ2ODcyNmViNmQ2Yjc5OGRhYjUxOTM0OTg0ZjQiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImExOTg0ZjI4NTg4NzhjMzQwMjJjYzU0NDQ0NjVjNGY1NjczYTE0ZGVhNGE1N2E1NmRiZTdmOTA2M2E2ODQwYzgiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjozLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImQ5NTBiODU4YTA2M2I3ZTI1YTg0OTE5YWU4MDFhNzczNzc2MmRkY2Q4MjYxMmNjYTZlNTM3MDUyOGU3YzhhYzIifQ"
+        },
+        {
+          "resource": "repo://scripts/bench-release-vstyle.sh#L88-L112",
+          "version": "repo-lines-v1:sha256:ee756d2737085715683d66759d7d881141531fd7710f3101ad25e4025a853937:eyJzZWxlY3RlZExpbmVDb3VudCI6MjUsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjZiZmM5OWQyNGU2Mzg2Yjc0N2NkNDAxYjFhYTcxMGNjNWJkNTIzMGIyNzI3NTBkMmU1OWM1ZGE5ZjdmOGYxZTciLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjNkOWZlM2U5NWQ5ZWJjMjM0MTU4YTdkZmJlMTAyM2VhMjEwZGE2MTc4ZjRlNjNhMDYyYWUyMzk5NmMxNGZhN2MiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6IjdjODhmMDYzMGRlYjNiZWRlNjhlNDQwZTRiNmIwMDU0MmJiMWMxYTg1OTc1Y2QzZWJlODliZjc0MzBlZWE1ZWQiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjoyLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6IjI5NTdjYzliN2I1ZmUwODczYjdmYjkyM2ViZTk4NTliYWUwZjQwYThiMDBmMTBhYzA4ZTE0NDQyYWUxNjIyMWEifQ"
+        }
+      ]
+    },
+    {
+      "id": "claim_db92f7a5cd874a51bb3dca4ac9eecc0b",
+      "statement": "The semantic scenario restores its fixture sources between cold and warm tune runs, retains Cargo build state for the warm run, and removes the temporary fixture on exit.",
+      "evidence": [
+        {
+          "resource": "repo://scripts/bench-semantic-vstyle.sh#L48-L64",
+          "version": "repo-lines-v1:sha256:e71e47b356e857a1d4872f7b2839edb121f376178f28090d0311103eb85989e8:eyJzZWxlY3RlZExpbmVDb3VudCI6MTcsImZpcnN0U2VsZWN0ZWRMaW5lSGFzaCI6IjAxYmE0NzE5YzgwYjZmZTkxMWIwOTFhN2MwNTEyNGI2NGVlZWNlOTY0ZTA5YzA1OGVmOGY5ODA1ZGFjYTU0NmIiLCJsYXN0U2VsZWN0ZWRMaW5lSGFzaCI6IjFjZDcyZTU3N2E4ODhmMTFlNTZkMzQzNmM4YjFmMjQ3YjNhNzZlNjhiYTUyMjM4ZThiNzZlYjljYmU4NmY4YjUiLCJwcmVjZWRpbmdDb250ZXh0TGluZUNvdW50IjozLCJwcmVjZWRpbmdDb250ZXh0SGFzaCI6ImUwYmM2NGI4YzVlMjgwMzYyYzIwYjhjNjMzMWZkMGVmNDA4ZGViZDE0Zjg3OTY2Mjc0OTM3ZmUxNzE5NGY0YmEiLCJmb2xsb3dpbmdDb250ZXh0TGluZUNvdW50IjowLCJmb2xsb3dpbmdDb250ZXh0SGFzaCI6ImUzYjBjNDQyOThmYzFjMTQ5YWZiZjRjODk5NmZiOTI0MjdhZTQxZTQ2NDliOTM0Y2E0OTU5OTFiNzg1MmI4NTUifQ"
+        },
+        {
+          "resource": "repo://scripts/bench-semantic-vstyle.sh#L5-L13",
+          "version": "repo-lines-v1:sha256:9e182612285f0f46018ac9795774a3d0680fdfe46d9de889a388d32dcb86737c:eyJzZWxlY3RlZExpbmVDb3VudCI6OSwiZmlyc3RTZWxlY3RlZExpbmVIYXNoIjoiMDBiYTJiMDZjNDAwNWFlYmFlN2I2NWE4MDhjZjNiNTI3MjM4ZDY4NzI2ZWI2ZDZiNzk4ZGFiNTE5MzQ5ODRmNCIsImxhc3RTZWxlY3RlZExpbmVIYXNoIjoiMDFiYTQ3MTljODBiNmZlOTExYjA5MWE3YzA1MTI0YjY0ZWVlY2U5NjRlMDljMDU4ZWY4Zjk4MDVkYWNhNTQ2YiIsInByZWNlZGluZ0NvbnRleHRMaW5lQ291bnQiOjMsInByZWNlZGluZ0NvbnRleHRIYXNoIjoiYTE5ODRmMjg1ODg3OGMzNDAyMmNjNTQ0NDQ2NWM0ZjU2NzNhMTRkZWE0YTU3YTU2ZGJlN2Y5MDYzYTY4NDBjOCIsImZvbGxvd2luZ0NvbnRleHRMaW5lQ291bnQiOjMsImZvbGxvd2luZ0NvbnRleHRIYXNoIjoiNWEzNzUxMGQ0NzQwYTQ2YWVkYTM2NjZhMzk5MWM3MDM3NTkyYjA4ODRkNDEyZWQ3MjVlYmZjZjM2MDljMDJkNSJ9"
+        }
+      ]
+    }
+  ],
+  "verification": {
+    "by": "openwiki/0.11.0",
+    "at": "2027-01-01T06:34:27.133Z"
+  }
+}

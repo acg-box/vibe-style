@@ -395,7 +395,7 @@ Use fresh local benchmark results for comparisons.
   Both tag pushes and manual recovery check the selected commit before publication.
   Recovery uses the workflow revision's dependency policy for older tags that lack one.
 - Generated documentation starts at [OpenWiki quickstart](openwiki/quickstart.md).
-  Documentation routing is described in [agent context](openwiki/agent-context.md).
+  Documentation routing is described in [agent context](openwiki/workflows/agent-context.md).
 
 <a id="workspace-posture"></a>
 

@@ -9,6 +9,9 @@ openwiki:
   source_paths: [README.md, AGENTS.md, CLAUDE.md, .github/workflows/openwiki-update.yml]
   symbols: [openwiki code --update --print]
   validation_commands: [openwiki code --update --print]
+verified:
+  - by: openwiki/0.11.0
+    at: 2027-01-01T06:34:27.133Z
 sources:
   - id: openwiki-source-8037e2358a2c4f9b2c722a11
     resource: repo://AGENTS.md
@@ -28,10 +31,7 @@ sources:
     resource: repo://scripts/bench-release-vstyle.sh
   - id: openwiki-source-59a609e749db71d05073a492
     resource: repo://scripts/bench-semantic-vstyle.sh
-generated: { by: "codex", at: "2026-12-31T19:12:10.510Z" }
-verified:
-  - by: openwiki/0.11.0
-    at: 2026-12-31T19:12:10.510Z
+generated: { by: "codex", at: "2027-01-01T06:34:27.133Z" }
 ---
 
 # Documentation Map
@@ -43,14 +43,14 @@ The generated wiki owns the architecture, specification, and procedure index. `R
 | Former document | Canonical OpenWiki destination | Durable content |
 | --- | --- | --- |
 | `docs/index.md` | `quickstart.md` and this page | Read order, question routing, one-authority rule, and lane boundaries. |
-| `docs/policy.md` | `agent-context.md` and this page | Document classes, placement, headers, structure, update workflow, and agent reading guidance. |
+| `docs/policy.md` | `workflows/agent-context.md` and this page | Document classes, placement, headers, structure, update workflow, and agent reading guidance. |
 | `docs/spec/index.md` | `specifications/` | Normative routing and spec contract. |
 | `docs/spec/style_rule_backends.md` | `specifications/style-rule-backends.md` | All backend definitions and exact 42-ID classification. |
 | `docs/spec/style_import_derive_interactions.md` | `specifications/style-import-derive-interactions.md` | Exact derive rule roles and sequencing. |
 | `docs/spec/swift_style_rule_applicability.md` | `specifications/swift-style-rule-applicability.md` | Backend policy, classes, first batch, and every Swift applicability row. |
 | `docs/spec/tune_failure_atomicity.md` | `specifications/tune-failure-atomicity.md` | Semantic commit conditions, whole-command snapshots, rollback boundary, fallback edits, and strict-mode distinction. |
-| `docs/runbook/index.md` | `runbooks/benchmark-tracking.md` and quickstart | Runbook contract and current benchmark route. |
-| `docs/runbook/benchmark_tracking.md` | `runbooks/benchmark-tracking.md` | Lane selection, commit-anchored source snapshots, Cargo validation measurements, and workflow tracking. |
+| `docs/runbook/index.md` | `operations/benchmark-tracking.md` and quickstart | Runbook contract and current benchmark route. |
+| `docs/runbook/benchmark_tracking.md` | `operations/benchmark-tracking.md` | Lane selection, commit-anchored source snapshots, Cargo validation measurements, and workflow tracking. |
 | `docs/reference/index.md` | this page and architecture pages | Current-state routing and ownership surfaces. |
 | `docs/decisions/index.md` | `decisions/index.md` | Decision lane remains empty because no topic decision existed. |
 
